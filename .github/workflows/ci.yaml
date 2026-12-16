@@ -16,8 +16,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Build, the unit tests and the end-to-end tests run only when a pull
+  # request changes more than documentation. Lint always runs.
+  changes:
+    name: Changes
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      # Documentation: Markdown files and the hve-squad state, but not the
+      # Markdown that the page and the charts ship (tabernetes/site/,
+      # tabernetes/charts/).
+      - name: Changed files
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "${EVENT}" != pull_request ]; then
+            echo "code=true" >>"${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          files=$(git diff --name-only "${BASE}...${HEAD}")
+          echo "${files}"
+          code=$(echo "${files}" | grep -Ev '^[.]copilot-tracking/' |
+            grep -Ev '^([^/]+/)*[^/]+[.]md$' || true)
+          code="${code}$(echo "${files}" | grep -E '^tabernetes/(site|charts)/' || true)"
+          if [ -n "${code}" ]; then
+            echo "code=true" >>"${GITHUB_OUTPUT}"
+          else
+            echo "code=false" >>"${GITHUB_OUTPUT}"
+          fi
+
   build:
     name: Build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
@@ -112,6 +155,8 @@ jobs:
 
   test-web:
     name: Test web
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-26.04
     permissions:
       contents: read
