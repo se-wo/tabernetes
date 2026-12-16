@@ -53,14 +53,14 @@ These decide between options when the roadmap does not.
    the reference, and a test shows the difference.
 2. **Same manifest, same result.** A manifest gives the same result on the
    tab node, a worker node and a Docker node, or the difference is
-   documented in the README and checked by a test (#98).
+   documented in `README.md` and checked by a test (#98).
 3. **Zero setup.** Every feature works in the tab without an account, a
    server or Docker. The Docker node is an addition, never a requirement.
 4. **Private by default.** No accounts, no tracking, no data leaves the
    browser except what the user fetches.
 5. **Fast enough to practise.** Boot and every common command must keep the
    flow of an exam drill. Time to prompt is a product metric.
-6. **Honest limits.** The README says what does not work, in plain words.
+6. **Honest limits.** `README.md` says what does not work, in plain words.
 7. **License and credit.** Tabernetes is the work of Jan-Otto Kröpke, under
    CC BY-NC-SA 4.0. This version stays non-commercial, keeps the attribution,
    and offers changes back where they fit the original.

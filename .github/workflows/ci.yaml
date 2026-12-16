@@ -105,8 +105,9 @@ jobs:
           VALIDATE_MARKDOWN: true
           VALIDATE_RENOVATE: true
           VALIDATE_SHELL_SHFMT: true
-          # Templates of the page (tabernetes/site/build.mjs), not standalone HTML documents.
-          FILTER_REGEX_EXCLUDE: ^tabernetes/site/.*[.]html$
+          # Templates of the page (tabernetes/site/build.mjs), not standalone HTML documents,
+          # and the state of the hve-squad plugin, which its scripts write (.copilot-tracking/).
+          FILTER_REGEX_EXCLUDE: (^tabernetes/site/.*[.]html$|^[.]copilot-tracking/)
           STRIP_DEFAULT_WORKSPACE_FOR_REGEX: true
 
   test-web:
