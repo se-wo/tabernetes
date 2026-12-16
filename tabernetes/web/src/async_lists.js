@@ -5,7 +5,7 @@
 
 // JCO_VERSION must agree with @bytecodealliance/jco in web/package.json
 // (web/test/transpile.test.mjs makes sure of this).
-export const JCO_VERSION = "1.42.0";
+export const JCO_VERSION = "1.43.0";
 
 const sockets = [];
 for (const m of ["start-bind", "finish-bind", "start-connect", "finish-connect", "start-listen", "finish-listen", "accept", "local-address", "remote-address", "shutdown"]) {
