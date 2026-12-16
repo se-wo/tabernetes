@@ -81,12 +81,16 @@ stars, issues and feedback from trainers, not analytics.
 
 ## Open product decisions
 
-These need a decision by the owner; the roadmap assumes the first option.
+Decided:
 
-1. **Primary user:** exam candidate first (assumed), or trainer first.
-2. **Practice tasks:** our own tasks with automatic checks inside the page
+- **Primary user:** the exam candidate comes first (December 2026). Trainers
+  get what the practice mode gives them, and their own features follow later.
+
+Open; the roadmap assumes the first option:
+
+1. **Practice tasks:** our own tasks with automatic checks inside the page
    (assumed), or only make Tabernetes easy to embed in existing courses.
-3. **State:** export and import of a cluster as a file and a share link
+2. **State:** export and import of a cluster as a file and a share link
    (assumed), or stay strictly stateless.
-4. **Upstream:** offer changes back to the original Tabernetes, or keep this
+3. **Upstream:** offer changes back to the original Tabernetes, or keep this
    version separate.
