@@ -62,8 +62,9 @@ These decide between options when the roadmap does not.
    flow of an exam drill. Time to prompt is a product metric.
 6. **Honest limits.** `README.md` says what does not work, in plain words.
 7. **License and credit.** Tabernetes is the work of Jan-Otto Kröpke, under
-   CC BY-NC-SA 4.0. This version stays non-commercial, keeps the attribution,
-   and offers changes back where they fit the original.
+   CC BY-NC-SA 4.0. This version stays non-commercial, keeps the attribution
+   and the license, and goes its own way: we do not plan to upstream changes
+   to the original.
 
 ## What success looks like
 
@@ -79,18 +80,22 @@ These decide between options when the roadmap does not.
 We do not collect usage data (principle 4). Signals of adoption are GitHub
 stars, issues and feedback from trainers, not analytics.
 
-## Open product decisions
+## Product decisions
 
-Decided:
+All decided by the owner. A change to one of them goes through this section
+and [roadmap.md](roadmap.md).
 
-- **Primary user:** the exam candidate comes first (December 2026). Trainers
+- **Primary user** (December 2026): the exam candidate comes first. Trainers
   get what the practice mode gives them, and their own features follow later.
-
-Open; the roadmap assumes the first option:
-
-1. **Practice tasks:** our own tasks with automatic checks inside the page
-   (assumed), or only make Tabernetes easy to embed in existing courses.
-2. **State:** export and import of a cluster as a file and a share link
-   (assumed), or stay strictly stateless.
-3. **Upstream:** offer changes back to the original Tabernetes, or keep this
-   version separate.
+- **Practice tasks** (December 2026): Tabernetes has its own tasks with
+  automatic checks inside the page (`task`, `task check`), not only an embed
+  mode for existing courses. Tasks from a file or URL let trainers write
+  their own later. Embedding stays a later addition, not the main path.
+- **State** (December 2026): a cluster can be exported to a file and imported
+  again (all objects as YAML, the files of the terminal), and a share link
+  starts a cluster with a given manifest or task. The link carries its
+  content in the URL fragment, so no server is involved (principle 4). A
+  reload without an import still gives a clean cluster.
+- **Upstream** (December 2026): this version stays separate from the original
+  Tabernetes. We keep the attribution and the license (principle 7) but do
+  not plan to offer changes back.

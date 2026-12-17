@@ -25,7 +25,7 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
 | T1 | Trust: same manifest, same result | Trust |
 | T2 | Fast start | Fast start, Flow |
 | T3 | Practice: tasks with checks | Practice, Exam coverage |
-| T4 | Keep and share: state and embedding | Practice (trainer) |
+| T4 | Keep and share: export, import, share link | Practice (trainer) |
 | T5 | Sustain: upgrades, size, licenses | Reach |
 
 ## Now
@@ -48,15 +48,15 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
 | Boot, step 2: cache the compiled Wasm, count the first `go.run` in the node CPU | T2 | `docs/boot-time.md` ranking | median ≤ 12 s; return visit faster than first visit |
 | Practice mode, MVP: `task` command lists tasks, sets up the start state, and `task check` verifies the result with kubectl queries; 3 tasks per CKAD domain | T3 | coverage map | experiment below passes |
 | Close coverage gaps that the map finds and the tab can close (to check first: kustomize with `kubectl apply -k`, ResourceQuota and LimitRange, CronJob timing, building an image) | T3 | coverage map | gaps closed or documented |
-| Export and import of the cluster (all objects as YAML, the files of the terminal) | T4 | open decision 3 | a reload after import gives the same objects |
+| Export and import of the cluster (all objects as YAML, the files of the terminal) | T4 | vision.md decision "State" | a reload after import gives the same objects |
 
 ## Later
 
 - **Practice at scale:** a timed exam-style session (several tasks, a timer,
   a score), tasks from a file or URL so trainers can write their own.
-- **Embed and share:** a share link that starts a cluster with a given
-  manifest or task; an embed mode for course pages (no footer chrome, a
-  preloaded scenario).
+- **Share and embed:** a share link that starts a cluster with a given
+  manifest or task, carried in the URL fragment so no server sees it; later
+  an embed mode for course pages (no footer chrome, a preloaded scenario).
 - **Boot, step 3:** an init snapshot or hibernation of the started cluster,
   target ≤ 10 s.
 - **CKA track:** what a CKA candidate needs beyond the CKAD (static pods,
@@ -64,14 +64,13 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
   the tab allows.
 - **Container images:** a way to practise "build an image" in the tab, or a
   clear pointer to the Docker node for it.
-- **Upstream:** offer the general parts (tab node, parity tests) to the
-  original Tabernetes, if its author wants them.
 
 ## Not planned
 
 - Persistence on a server, accounts, or a multi-user cluster.
 - Usage analytics.
 - Commercial use (license).
+- Upstreaming changes to the original Tabernetes (decided December 2026).
 - SCTP, and ICMP between nodes (see `README.md`).
 
 ## Experiment for the practice mode
