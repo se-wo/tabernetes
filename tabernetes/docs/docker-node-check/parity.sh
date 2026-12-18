@@ -22,11 +22,23 @@
 #                  name without a dot, so <svc>.<ns> gives NXDOMAIN
 #   dns-nxdomain   a name that does not exist gives NXDOMAIN
 #
+# Cross-node cases (issue #61), only for a Docker node, and only when tab is
+# in the list too. The target is the web of the tab node: its pod IP, its
+# ClusterIP, and its NodePort on the Docker node. The other columns are n/a.
+#
+#   cross-svc           a pod of the Docker node to the tab ClusterIP (a
+#                       guard: this worked before #61)
+#   cross-nodeport-pod  a pod of the Docker node to <node IP>:<tab NodePort>
+#   host-pod            a hostNetwork pod of the Docker node to the tab pod IP
+#   host-nodeport-lo    ... to 127.0.0.1:<tab NodePort>
+#   ext-nodeport        the Docker host to <container IP>:<tab NodePort>
+#
 # The objects are in parity.yaml, once for each node, in the namespace
 # parity-<node>: two busybox httpd behind three Services and a client pod,
 # all on that node. The step prints one line per case: PASS when every node
 # gives the expected result or a known difference (PARITY_KNOWN below), FAIL
-# when one does not. The table is in $OUT/parity.md.
+# when one does not. The table is in $OUT/parity.md. A Docker node also gets
+# hostclient, a hostNetwork pod.
 #
 # Env:
 #   PARITY_NODES  the nodes (default: tab, a worker node, and the Docker node
@@ -49,6 +61,15 @@ PARITY_CASES=(
 	"dns-nxdomain|name that does not exist|NXDOMAIN"
 )
 
+# The cross-node cases (Docker node only), in order: name|what|expected.
+PARITY_CROSS_CASES=(
+	"cross-svc|pod to the tab ClusterIP|web pod"
+	"cross-nodeport-pod|pod to <node IP>:<tab NodePort>|web pod"
+	"host-pod|hostNetwork pod to a tab pod IP|web pod"
+	"host-nodeport-lo|hostNetwork pod to 127.0.0.1:<tab NodePort>|web pod"
+	"ext-nodeport|Docker host to <container IP>:<tab NodePort>|web pod"
+)
+
 # Differences that are known and documented: "<case>:<node kind>" ->
 # "<result>|<why>". The node kinds are tab, worker and docker. A case that
 # gives this result passes as a known difference; any other result fails.
@@ -69,12 +90,12 @@ parity_kind() {
 	esac
 }
 
-# parity_exec <node> '<shell command line>': runs it in the client pod of the
-# node, prints the output.
+# parity_exec <node> '<shell command line>' [pod]: runs it in the pod of the
+# node (default: client), prints the output.
 parity_exec() {
-	local out
-	out="$(tab run "kubectl exec -n parity-$1 client -- sh -c '$2'" 2>&1 | tr -d '\r')"
-	printf '$ [%s client] %s\n%s\n' "$1" "$2" "$out" >>"$OUT/$step.txt"
+	local out pod=${3:-client}
+	out="$(tab run "kubectl exec -n parity-$1 $pod -- sh -c '$2'" 2>&1 | tr -d '\r')"
+	printf '$ [%s %s] %s\n%s\n' "$1" "$pod" "$2" "$out" >>"$OUT/$step.txt"
 	printf '%s\n' "$out"
 }
 
@@ -185,16 +206,51 @@ parity_run() {
 	fi
 }
 
+# parity_cross_run <node>: runs the cross-node cases on the Docker node and
+# adds "<case>\t<result>" lines to $OUT/parity-<node>.tsv.
+parity_cross_run() {
+	local node=$1 res="$OUT/parity-$1.tsv" podip ip np nodeip cip out
+	podip="$(parity_get "get pods -n parity-tab -l app=web -o jsonpath={.items[0].status.podIP}")"
+	ip="$(parity_get "get svc -n parity-tab web -o jsonpath={.spec.clusterIP}")"
+	np="$(parity_get "get svc -n parity-tab web-np -o jsonpath={.spec.ports[0].nodePort}")"
+	nodeip="$(parity_get "get node $node -o wide --no-headers" | awk '{print $6}')"
+	cip="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$N" 2>/dev/null)"
+	echo "$node, cross: tab pod $podip, tab ClusterIP $ip, tab NodePort $np, node IP $nodeip, container $N $cip" >>"$OUT/$step.txt"
+
+	out="$(parity_exec "$node" "wget -qO- -T 5 http://$ip")"
+	printf 'cross-svc\t%s\n' "$(parity_backend "$out")" >>"$res"
+	out="$(parity_exec "$node" "wget -qO- -T 5 http://$nodeip:$np")"
+	printf 'cross-nodeport-pod\t%s\n' "$(parity_backend "$out")" >>"$res"
+	out="$(parity_exec "$node" "wget -qO- -T 5 http://$podip:8080" hostclient)"
+	printf 'host-pod\t%s\n' "$(parity_backend "$out")" >>"$res"
+	out="$(parity_exec "$node" "wget -qO- -T 5 http://127.0.0.1:$np" hostclient)"
+	printf 'host-nodeport-lo\t%s\n' "$(parity_backend "$out")" >>"$res"
+	if [ -n "$cip" ]; then
+		out="$(curl -sS -m 8 "http://$cip:$np" 2>&1)"
+		printf '$ [docker host] curl -m 8 http://%s:%s\n%s\n' "$cip" "$np" "$out" >>"$OUT/$step.txt"
+		printf 'ext-nodeport\t%s\n' "$(parity_backend "$out")" >>"$res"
+	else
+		printf 'ext-nodeport\tno container %s\n' "$N" >>"$res"
+	fi
+}
+
 # parity_setup <node>: creates the objects of the node and waits for them.
+# Only a Docker node gets the part after "Docker node only" in parity.yaml.
 parity_setup() {
 	local f
 	f="$(sed "s/\bNODE\b/$1/g;s/\bNS\b/parity-$1/g" "$here/parity.yaml")"
+	if [ "$(parity_kind "$1")" != docker ]; then
+		f="$(sed '/^# ---- Docker node only/,$d' <<<"$f")"
+	fi
 	run tab run "kubectl delete namespace parity-$1 --ignore-not-found --wait=true"
 	run tab run "kubectl apply -f - <<'EOF'
 $f
 EOF"
 	wait_for "kubectl get pods -n parity-$1 --no-headers" '^client +1/1 +Running' 180 &&
-		wait_for "kubectl get deploy -n parity-$1 web --no-headers" '^web +2/2 ' 180
+		wait_for "kubectl get deploy -n parity-$1 web --no-headers" '^web +2/2 ' 180 || return 1
+	if [ "$(parity_kind "$1")" = docker ]; then
+		wait_for "kubectl get pods -n parity-$1 --no-headers" '^hostclient +1/1 +Running' 180
+	fi
 }
 
 # parity_cleanup <started worker or ""> <nodes...>: deletes the namespaces
@@ -210,7 +266,7 @@ parity_cleanup() {
 }
 
 step_parity() {
-	local nodes=() node c name what want got cell cells kind ok all line started=""
+	local nodes=() node c name what want got cell cells kind ok all line started="" cross=() hastab=0
 	if [ -n "${PARITY_NODES:-}" ]; then
 		read -ra nodes <<<"$PARITY_NODES"
 	else
@@ -244,6 +300,16 @@ step_parity() {
 	for node in "${nodes[@]}"; do
 		parity_run "$node"
 	done
+	# The cross-node cases: Docker nodes, with tab in the list.
+	for node in "${nodes[@]}"; do
+		[ "$node" != tab ] || hastab=1
+	done
+	for node in "${nodes[@]}"; do
+		if [ $hastab = 1 ] && [ "$(parity_kind "$node")" = docker ]; then
+			parity_cross_run "$node"
+			cross=("${PARITY_CROSS_CASES[@]}")
+		fi
+	done
 
 	# The table: a row per case, a column per node.
 	{
@@ -255,14 +321,16 @@ step_parity() {
 		echo
 	} >"$OUT/parity.md"
 	all=0
-	for c in "${PARITY_CASES[@]}"; do
+	for c in "${PARITY_CASES[@]}" "${cross[@]}"; do
 		IFS='|' read -r name what want <<<"$c"
 		line="| $name: $what | $want |" cells=""
 		ok=1
 		for node in "${nodes[@]}"; do
 			got="$(awk -F'\t' -v c="$name" '$1 == c { print $2 }' "$OUT/parity-$node.tsv")"
 			kind="$(parity_kind "$node")"
-			if [ "$got" = "$want" ]; then
+			if [ -z "$got" ] && [ "$kind" != docker ] && [[ " ${PARITY_CROSS_CASES[*]} " == *" $c "* ]]; then
+				cell="n/a"
+			elif [ "$got" = "$want" ]; then
 				cell="ok"
 			elif [ -n "${PARITY_KNOWN["$name:$kind"]:-}" ] && [ "$got" = "${PARITY_KNOWN["$name:$kind"]%%|*}" ]; then
 				cell="known: $got (${PARITY_KNOWN["$name:$kind"]#*|})"
@@ -280,6 +348,9 @@ step_parity() {
 			all=1
 		fi
 	done
+	if [ ${#cross[@]} = 0 ]; then
+		result SKIP "cross-node cases: they need tab and a Docker node"
+	fi
 	cat "$OUT/parity.md" >>"$OUT/$step.txt"
 	parity_cleanup "$started" "${nodes[@]}"
 	return $all

@@ -82,3 +82,23 @@ spec:
       image: busybox
       imagePullPolicy: IfNotPresent
       command: [sleep, "86400"]
+# ---- Docker node only ----
+# hostclient: in the network namespace of the node (hostNetwork), for the
+# cross-node cases (PARITY_CROSS_CASES). parity.sh leaves it out on the
+# other nodes.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hostclient
+  namespace: NS
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  hostNetwork: true
+  dnsPolicy: ClusterFirstWithHostNet
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: hostclient
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      command: [sleep, "86400"]

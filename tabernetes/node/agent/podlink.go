@@ -181,6 +181,15 @@ func setupPodLinkRoute() error {
 	if err := os.WriteFile(conf+podLinkIn+"/rp_filter", []byte("0"), 0o644); err != nil {
 		return fmt.Errorf("rp_filter of %s: %w", podLinkIn, err)
 	}
+	// Connections of the node itself to tab pods (hostNetwork pods, a
+	// NodePort with endpoints on a tab node) arrive with a source that is
+	// an address of the node: flannel --ip-masq and kube-proxy masquerade
+	// them on podLinkOut. Without accept_local the kernel drops them on
+	// podLinkIn, and they time out (#61). Only this node sends into
+	// podLinkOut, and the page still checks the source.
+	if err := os.WriteFile(conf+podLinkIn+"/accept_local", []byte("1"), 0o644); err != nil {
+		return fmt.Errorf("accept_local of %s: %w", podLinkIn, err)
+	}
 	if b, err := os.ReadFile(conf + "all/rp_filter"); err == nil && strings.TrimSpace(string(b)) == "1" {
 		if err := os.WriteFile(conf+"all/rp_filter", []byte("2"), 0o644); err != nil {
 			return fmt.Errorf("rp_filter: %w", err)
@@ -210,6 +219,34 @@ func nft(rules string) error {
 	return nil
 }
 
+// logPodLinkSource logs the source of the node's own connections to tab
+// pods. MASQUERADE on podLinkOut takes the same address. The page refuses
+// any source but the node IP and the pod CIDR (setupLoopbackIPs).
+func logPodLinkSource(nodeIP string) {
+	out, err := exec.Command("ip", "-o", "-4", "route", "get", "10.244.255.254").Output()
+	if err != nil {
+		log.Printf("pod channel: ip route get: %v", err)
+		return
+	}
+	src := routeSource(string(out))
+	if nodeIP != "" && src != nodeIP {
+		log.Printf("pod channel: warning: connections of this node to tab pods leave from %q, not from the node IP %s: the page refuses them (see #61)", src, nodeIP)
+		return
+	}
+	log.Printf("pod channel: connections of this node to tab pods leave from %s", src)
+}
+
+// routeSource gives the address after "src" in the output of ip route get.
+func routeSource(out string) string {
+	f := strings.Fields(out)
+	for i := 0; i+1 < len(f); i++ {
+		if f[i] == "src" {
+			return f[i+1]
+		}
+	}
+	return ""
+}
+
 // servePodLinks starts the pod channel: the TPROXY listener for connections
 // to tab pods. Channels from the page arrive in onDataChannel.
 func (t *tunnel) servePodLinks(ctx context.Context) {
@@ -217,6 +254,7 @@ func (t *tunnel) servePodLinks(ctx context.Context) {
 		log.Printf("pod channel: pods of this node cannot reach tab pods: %v", err)
 		return
 	}
+	logPodLinkSource(t.nodeIP)
 	startUDPLinkNet(ctx, t.udp)
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error { return setTransparent(c) }}
 	l, err := lc.Listen(ctx, "tcp4", fmt.Sprintf("0.0.0.0:%d", tproxyPort))

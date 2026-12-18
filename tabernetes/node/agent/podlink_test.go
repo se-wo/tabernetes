@@ -38,6 +38,125 @@ func TestParseFlannelSubnet(t *testing.T) {
 	}
 }
 
+func TestLoopbackAddrCmds(t *testing.T) {
+	want := []loopbackAddr{{"10.0.0.1", "host"}, {"10.0.0.2", "global"}}
+	for _, c := range []struct {
+		name, show string
+		want       [][]string
+	}{
+		{"fresh", "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n", [][]string{
+			{"addr", "add", "10.0.0.1/32", "dev", "lo", "scope", "host"},
+			{"addr", "add", "10.0.0.2/32", "dev", "lo", "scope", "global"},
+		}},
+		{"older agent", "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n" +
+			"1: lo    inet 10.0.0.1/32 scope global lo\\       valid_lft forever preferred_lft forever\n" +
+			"1: lo    inet 10.0.0.2/32 scope global lo\\       valid_lft forever preferred_lft forever\n", [][]string{
+			{"addr", "del", "10.0.0.1/32", "dev", "lo"},
+			{"addr", "add", "10.0.0.1/32", "dev", "lo", "scope", "host"},
+		}},
+		{"restart", "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n" +
+			"1: lo    inet 10.0.0.1/32 scope host lo\\       valid_lft forever preferred_lft forever\n" +
+			"1: lo    inet 10.0.0.2/32 scope global lo\\       valid_lft forever preferred_lft forever\n", nil},
+	} {
+		got := loopbackAddrCmds(c.show, want)
+		if fmt.Sprint(got) != fmt.Sprint(c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestRouteSource(t *testing.T) {
+	out := "10.244.255.254 via 169.254.77.1 dev tabpods0 src 10.0.0.2 uid 0 \\    cache \n"
+	if got := routeSource(out); got != "10.0.0.2" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// TestPodLinkHostNetns checks connections of the node itself to a tab pod
+// (#61): from the node's own address and masqueraded from eth0, as flannel
+// --ip-masq does. The TPROXY listener must see the node IP 10.0.0.2, the
+// source the page accepts. Same gate as TestPodLinkNetns; it needs ip and
+// nft, not python3, so it also runs in the node image:
+//
+//	GOOS=linux go test -c -o /tmp/agent.test .
+//	docker run --rm --privileged --entrypoint sh -v /tmp/agent.test:/t <image> \
+//	  -c 'TABERNETES_NETNS_TEST=1 unshare -nm --propagation private /t -test.run HostNetns -test.v'
+func TestPodLinkHostNetns(t *testing.T) {
+	if os.Getenv("TABERNETES_NETNS_TEST") == "" {
+		t.Skip("set TABERNETES_NETNS_TEST=1 and run in unshare, see TestPodLinkNetns")
+	}
+	netnsNode(t)
+	// lo as an older agent left it: the apiserver address with scope global.
+	if out, err := exec.Command("sh", "-c", "ip addr replace 10.0.0.1/32 dev lo && ip addr replace 10.0.0.2/32 dev lo").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for i := 0; i < 2; i++ { // the second time as after a restart
+		if err := setupLoopbackIPs("10.0.0.2"); err != nil {
+			t.Fatal(err)
+		}
+		if err := setupPodLinkNet(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if out, _ := exec.Command("ip", "-o", "-4", "addr", "show", "dev", "lo").Output(); !strings.Contains(string(out), "10.0.0.1/32 scope host") {
+		t.Errorf("10.0.0.1 on lo has not scope host:\n%s", out)
+	}
+	if b, _ := os.ReadFile("/proc/sys/net/ipv4/conf/" + podLinkIn + "/accept_local"); strings.TrimSpace(string(b)) != "1" {
+		t.Errorf("accept_local of %s is %q", podLinkIn, b)
+	}
+	// The masquerade of flannel --ip-masq (FLANNEL-POSTRTG).
+	rules := `table ip testmasq {
+	chain post {
+		type nat hook postrouting priority srcnat;
+		ip saddr != 10.244.0.0/16 ip daddr 10.244.0.0/16 masquerade
+	}
+}`
+	if err := nft(rules); err != nil {
+		t.Fatal(err)
+	}
+	defer exec.Command("nft", "delete", "table", "ip", "testmasq").Run()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error { return setTransparent(c) }}
+	tl, err := lc.Listen(ctx, "tcp4", fmt.Sprintf("0.0.0.0:%d", tproxyPort))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tl.Close()
+	got := make(chan string, 1)
+	go func() {
+		for {
+			c, err := tl.Accept()
+			if err != nil {
+				return
+			}
+			got <- c.RemoteAddr().String()
+			c.Close()
+		}
+	}()
+	for _, from := range []string{"", "192.168.65.3", "10.0.0.1"} {
+		d := net.Dialer{Timeout: 3 * time.Second}
+		if from != "" {
+			d.LocalAddr = &net.TCPAddr{IP: net.ParseIP(from)}
+		}
+		c, err := d.DialContext(ctx, "tcp4", "10.244.0.7:80")
+		if err != nil {
+			t.Errorf("node (from %q) -> tab pod: %v", from, err)
+			continue
+		}
+		c.Close()
+		select {
+		case a := <-got:
+			if !strings.HasPrefix(a, "10.0.0.2:") {
+				t.Errorf("node (from %q) -> tab pod: the listener sees %s, want 10.0.0.2", from, a)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("node (from %q) -> tab pod: the listener got nothing", from)
+		}
+	}
+}
+
 // TestPodLinkNetns checks the TPROXY rule and the transparent dial in a
 // network namespace like the one of a rootless node. It runs with
 // TABERNETES_NETNS_TEST=1 as root of new user, network and mount namespaces
@@ -182,9 +301,9 @@ func netnsNode(t *testing.T) {
 	t.Helper()
 	netnsNodeOnce.Do(func() {
 		for _, cmd := range []string{
-			"mount -t tmpfs none /run && mkdir -p /run/netns && ip link set lo up && sysctl -qw net.ipv4.ip_forward=1",
+			"mount -t tmpfs none /run && mkdir -p /run/netns && ip link set lo up && echo 1 >/proc/sys/net/ipv4/ip_forward",
 			// The loose reverse path filter, as on many hosts (Ubuntu).
-			"sysctl -qw net.ipv4.conf.all.rp_filter=2 net.ipv4.conf.default.rp_filter=2",
+			"echo 2 >/proc/sys/net/ipv4/conf/all/rp_filter && echo 2 >/proc/sys/net/ipv4/conf/default/rp_filter",
 			"ip link add cni0 type bridge && ip addr add 10.244.1.1/24 dev cni0 && ip link set cni0 up",
 			"ip link add veth0 type veth peer name eth0p && ip link set veth0 master cni0 && ip link set veth0 up",
 			"ip link add eth0 type veth peer name eth0up && ip addr add 192.168.65.3/24 dev eth0 && ip link set eth0 up && ip link set eth0up up && ip route add default via 192.168.65.1",

@@ -945,7 +945,11 @@ WebAssembly pods and has no label: libcontainer has no `--no-pivot`.
   Docker node, so service proxy URLs work only for pods on the tab node.
 - Pods on Docker nodes reach pods on the tab nodes over TCP and UDP, through
   the agent (TPROXY). If the tab node denies such a TCP connection, the pod
-  sees it open and then end, not a timeout.
+  sees it open and then end, not a timeout. So do `hostNetwork` pods and the
+  Docker node itself, and a NodePort of a Docker node answers also when its
+  only endpoints are on a tab node (#61). These connections arrive with the
+  node IP of the Docker node as their source, as with SNAT in a real
+  cluster: a NetworkPolicy of the tab pod must allow that IP (`ipBlock`).
 - The tab node is not a sandbox: all its containers share the tab, its
   memory and its in-memory file system. Native containers only look like
   their images; nothing of a real image runs. The TTY of a tab node container
