@@ -126,7 +126,7 @@ of `tab`. The Docker node also gets `hostclient`, a `hostNetwork` pod:
 | `cross-nodeport-pod`: a pod of the Docker node to `<node IP>:<tab NodePort>` | a web pod answers |
 | `host-pod`: `hostclient` to a tab pod IP | a web pod answers |
 | `host-nodeport-lo`: `hostclient` to `127.0.0.1:<tab NodePort>` | a web pod answers |
-| `ext-nodeport`: the Docker host to `<container IP>:<tab NodePort>` | a web pod answers |
+| `ext-nodeport`: the Docker host to `<container IP>:<tab NodePort>` | a web pod answers; `n/a` when the host does not reach the node's own NodePort either (the agent without `CAP_SYS_ADMIN`, as with the flags of `join`) |
 
 Without a Docker node or without `tab`, the step prints one SKIP line for
 them. Before #61 was fixed, all but `cross-svc` timed out.

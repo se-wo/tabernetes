@@ -209,7 +209,7 @@ parity_run() {
 # parity_cross_run <node>: runs the cross-node cases on the Docker node and
 # adds "<case>\t<result>" lines to $OUT/parity-<node>.tsv.
 parity_cross_run() {
-	local node=$1 res="$OUT/parity-$1.tsv" podip ip np nodeip cip out
+	local node=$1 res="$OUT/parity-$1.tsv" podip ip np lnp nodeip cip out
 	podip="$(parity_get "get pods -n parity-tab -l app=web -o jsonpath={.items[0].status.podIP}")"
 	ip="$(parity_get "get svc -n parity-tab web -o jsonpath={.spec.clusterIP}")"
 	np="$(parity_get "get svc -n parity-tab web-np -o jsonpath={.spec.ports[0].nodePort}")"
@@ -225,10 +225,18 @@ parity_cross_run() {
 	printf 'host-pod\t%s\n' "$(parity_backend "$out")" >>"$res"
 	out="$(parity_exec "$node" "wget -qO- -T 5 http://127.0.0.1:$np" hostclient)"
 	printf 'host-nodeport-lo\t%s\n' "$(parity_backend "$out")" >>"$res"
-	if [ -n "$cip" ]; then
+	# Guard: the NodePort of the node's own Service. Without
+	# CAP_SYS_ADMIN (the flags of join, as in CI) the agent runs the pods
+	# in network namespaces of its own (node/agent/userns.go), and the
+	# container IP does not serve node ports at all.
+	lnp="$(parity_get "get svc -n parity-$node web-np -o jsonpath={.spec.ports[0].nodePort}")"
+	if [ -n "$cip" ] && out="$(curl -sS -m 8 "http://$cip:$lnp" 2>&1)" && [ "$(parity_backend "$out")" = "web pod" ]; then
 		out="$(curl -sS -m 8 "http://$cip:$np" 2>&1)"
 		printf '$ [docker host] curl -m 8 http://%s:%s\n%s\n' "$cip" "$np" "$out" >>"$OUT/$step.txt"
 		printf 'ext-nodeport\t%s\n' "$(parity_backend "$out")" >>"$res"
+	elif [ -n "$cip" ]; then
+		printf '$ [docker host] curl -m 8 http://%s:%s (the node'"'"'s own NodePort)\n%s\n' "$cip" "$lnp" "$out" >>"$OUT/$step.txt"
+		printf 'ext-nodeport\tn/a\n' >>"$res"
 	else
 		# No container of this name, or no IP of its own (host network).
 		printf 'ext-nodeport\tn/a\n' >>"$res"
