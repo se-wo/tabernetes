@@ -467,7 +467,9 @@ The gain is 2.4 s (3.2 s with marks), as the test build predicted. The
 controller build drops to 0.6 s, as fast as with 1000/2000 (0.77 s), so
 100/300 leaves no throttling on the boot path. The addons Ready later
 relative to the prompt but earlier after the navigation. The memory at the
-prompt is higher because more of the controllers' work is done by then.
+prompt is higher, probably because more of the controllers' work is done
+by then. The first pod answers HTTP about 200 ms later at the prompt; with
+4 boots each this is within the spread and was not looked into.
 No boot logged client-go's `"Waited before sending request"` (it needs a
 single wait over 1 s; the old build waits ~50 ms per request, one after
 the other). Both builds answered one request with 429, a `WATCH` of

@@ -917,7 +917,8 @@ WebAssembly pods and has no label: libcontainer has no `--no-pivot`.
 
 - Wasm runs on one thread. The boot takes about 12 seconds to the prompt
   (headless Chromium on a 4-core cloud machine, a first visit and a return
-  visit alike; [docs/boot-time.md](docs/boot-time.md) has the phases).
+  visit alike; 14 seconds before the change of step 1, measured on the same
+  day; a slower machine takes longer; [docs/boot-time.md](docs/boot-time.md) has the phases).
   Everything shares one CPU core.
 - Containers on the tab nodes get no signals. A container that stops gets
   its preStop hook and is then killed at once; the rest of the grace period

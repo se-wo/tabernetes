@@ -232,7 +232,7 @@ func controllerManagerArgs() []string {
 		// The client of the controller-manager sends the ServiceAccount and
 		// token requests of every controller (per-controller credentials):
 		// ~180 requests at the start, far above the default burst of 30,
-		// which cost ~3 s of the boot (docs/boot-time.md#per-controller-serviceaccounts).
+		// which cost ~2.5 s of the boot (docs/boot-time.md#per-controller-serviceaccounts).
 		// Not higher: the limit bounds the share of the one Go thread that
 		// a runaway controller can take from the terminal and the nodes.
 		"--kube-api-qps=100",
