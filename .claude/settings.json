@@ -4,7 +4,8 @@
     "hve-squad-claude": {
       "source": {
         "source": "github",
-        "repo": "se-wo/hve-squad-claude"
+        "repo": "se-wo/hve-squad-claude",
+        "ref": "98b79314712b3ca0fee653f310d00f3ddc6573d5"
       }
     }
   },
