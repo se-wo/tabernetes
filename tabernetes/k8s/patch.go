@@ -99,6 +99,23 @@ func main() {
 	)
 	dropUnusedImport("staging/src/k8s.io/kubectl/pkg/cmd/plugin.go", "syscall")
 
+	// kubectl runs in-process (tabernetes/kubectl.go): an os.Exit would end the
+	// tab. Exit through cmdutil.CheckErr instead, which runKubectl turns into
+	// the exit code. "auth can-i" exits 1 for "no"; the root command exits 1
+	// when a plugin or kuberc fails.
+	edit("staging/src/k8s.io/kubectl/pkg/cmd/auth/cani.go",
+		"os.Exit(1)", "cmdutil.CheckErr(cmdutil.ErrExit)",
+	)
+	dropUnusedImport("staging/src/k8s.io/kubectl/pkg/cmd/auth/cani.go", "os")
+	edit("staging/src/k8s.io/kubectl/pkg/cmd/cmd.go",
+		"os.Exit(1)", "cmdutil.CheckErr(cmdutil.ErrExit)",
+	)
+	checkNoExit("staging/src/k8s.io/kubectl/pkg/cmd",
+		"profiling.go",    // on SIGINT, which js never delivers
+		"plugin.go",       // windows only
+		"util/helpers.go", // the default of cmdutil.BehaviorOnFatal
+	)
+
 	// RSA key generation is painfully slow in single-threaded wasm: use ECDSA
 	// for self-signed certificates.
 	edit("staging/src/k8s.io/client-go/util/cert/cert.go",
@@ -996,6 +1013,23 @@ func jsFromWindows(unix, windows string) {
 	}
 	s := plusBuild.ReplaceAllString(goBuild.ReplaceAllString(read(windows), ""), "")
 	write(strings.TrimSuffix(windows, "_windows.go")+"_js.go", "//go:build js\n\n"+strings.TrimLeft(s, "\n"))
+}
+
+// checkNoExit fails when a Go file under dir, other than the tests and the
+// files in allowed (relative to dir), calls os.Exit: in-process kubectl
+// must exit through cmdutil.CheckErr.
+func checkNoExit(dir string, allowed ...string) {
+	call := regexp.MustCompile(`(?m)^[^/\n]*\bos\.Exit\(`)
+	must(filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		if !slices.Contains(allowed, filepath.ToSlash(rel)) && call.MatchString(read(path)) {
+			fail("%s: calls os.Exit, which ends the tab: exit through cmdutil.CheckErr", path)
+		}
+		return nil
+	}))
 }
 
 func dropUnusedImport(path, pkg string) {
