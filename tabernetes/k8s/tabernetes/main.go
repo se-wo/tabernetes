@@ -171,26 +171,7 @@ func boot() (*cluster, error) {
 	bootMark("apiserver-ready")
 
 	status("starting kube-controller-manager")
-	startComponent("kube-controller-manager", cmapp.NewControllerManagerCommand(), []string{
-		"--kubeconfig=" + kubeconfigPath("controller-manager"),
-		"--authentication-kubeconfig=" + kubeconfigPath("controller-manager"),
-		"--authorization-kubeconfig=" + kubeconfigPath("controller-manager"),
-		"--bind-address=127.0.0.1",
-		"--secure-port=10257",
-		"--cert-dir=" + p("certs"),
-		"--cluster-signing-cert-file=" + p("ca.crt"),
-		"--cluster-signing-key-file=" + p("ca.key"),
-		"--root-ca-file=" + p("ca.crt"),
-		"--service-account-private-key-file=" + p("sa.key"),
-		"--use-service-account-credentials=true",
-		"--controllers=*,bootstrapsigner,tokencleaner",
-		"--allocate-node-cidrs=true",
-		"--cluster-cidr=" + clusterCIDR,
-		"--service-cluster-ip-range=" + serviceCIDR,
-		"--leader-elect=false",
-		"--profiling=false",
-		"--v=1",
-	})
+	startComponent("kube-controller-manager", cmapp.NewControllerManagerCommand(), controllerManagerArgs())
 
 	bootMark("controller-manager-launched")
 	status("starting kube-scheduler")
@@ -226,6 +207,39 @@ func boot() (*cluster, error) {
 	bootMark("tab-node-started")
 	status("ready")
 	return c, nil
+}
+
+// controllerManagerArgs is the command line of kube-controller-manager; it is
+// also the command of its static pod.
+func controllerManagerArgs() []string {
+	return []string{
+		"--kubeconfig=" + kubeconfigPath("controller-manager"),
+		"--authentication-kubeconfig=" + kubeconfigPath("controller-manager"),
+		"--authorization-kubeconfig=" + kubeconfigPath("controller-manager"),
+		"--bind-address=127.0.0.1",
+		"--secure-port=10257",
+		"--cert-dir=" + p("certs"),
+		"--cluster-signing-cert-file=" + p("ca.crt"),
+		"--cluster-signing-key-file=" + p("ca.key"),
+		"--root-ca-file=" + p("ca.crt"),
+		"--service-account-private-key-file=" + p("sa.key"),
+		"--use-service-account-credentials=true",
+		"--controllers=*,bootstrapsigner,tokencleaner",
+		"--allocate-node-cidrs=true",
+		"--cluster-cidr=" + clusterCIDR,
+		"--service-cluster-ip-range=" + serviceCIDR,
+		"--leader-elect=false",
+		// The client of the controller-manager sends the ServiceAccount and
+		// token requests of every controller (per-controller credentials):
+		// ~180 requests at the start, far above the default burst of 30,
+		// which cost ~3 s of the boot (docs/boot-time.md#per-controller-serviceaccounts).
+		// Not higher: the limit bounds the share of the one Go thread that
+		// a runaway controller can take from the terminal and the nodes.
+		"--kube-api-qps=100",
+		"--kube-api-burst=300",
+		"--profiling=false",
+		"--v=1",
+	}
 }
 
 // waitReady polls url until it answers 200. It gives up when the component

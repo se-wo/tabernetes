@@ -915,7 +915,7 @@ WebAssembly pods and has no label: libcontainer has no `--no-pivot`.
 
 ## Limits
 
-- Wasm runs on one thread. The boot takes about 18 seconds to the prompt
+- Wasm runs on one thread. The boot takes about 12 seconds to the prompt
   (headless Chromium on a 4-core cloud machine, a first visit and a return
   visit alike; [docs/boot-time.md](docs/boot-time.md) has the phases).
   Everything shares one CPU core.
