@@ -19,10 +19,13 @@ import { createBroker, isMemoryError, TO_BROKER } from "./memory.js";
 const WASM_MAGIC = [0x00, 0x61, 0x73, 0x6d];
 
 // memory is the broker of the page (createBroker of memory.js), or in a node
-// worker its remoteBroker.
-export function installWasi({ workerURL, mirror, transpileURL, componentWorkerURL, memory } = {}) {
-  workerURL = new URL(workerURL || "wasi.worker.js", workerURL ? location.href : import.meta.url).href;
-  mirror = mirror === "" ? "" : new URL(mirror || "oci/", mirror ? location.href : import.meta.url).href;
+// worker its remoteBroker. workerURL and mirror ("" for none) come from the
+// caller: index.js resolves them next to tabernetes.js, and a node worker
+// gets them from the page. This file has no import.meta, because the node
+// worker bundles it as an iife (mise.toml, task web).
+export function installWasi({ workerURL, mirror, transpileURL, componentWorkerURL, memory }) {
+  workerURL = new URL(workerURL, location.href).href;
+  mirror = mirror === "" ? "" : new URL(mirror, location.href).href;
   // The transpile worker is in transpile/ next to wasi.worker.js, so that
   // the core modules of jco-transpile are in vendor/ next to them.
   transpileURL = new URL(transpileURL || "transpile/transpile.worker.js", transpileURL ? location.href : workerURL).href;
