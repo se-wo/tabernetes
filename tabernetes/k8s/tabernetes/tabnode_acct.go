@@ -10,8 +10,10 @@ package main
 //
 //   - CPU: the throttle (tabnode_proc.go) sees every command of a shell. Two
 //     commands close together mean the container kept the thread; that time
-//     counts. A command after a pause (sleep, a read) counts a small fixed
-//     cost. Programs of the built-in images charge their work themselves:
+//     counts, without the yields to the rest of the tab and never twice for
+//     two shells. A busy loop gets no fixed cost per command, so it shows at
+//     most the share of the throttle. A command after a pause (sleep, a
+//     read) counts a small fixed cost. Programs of the built-in images charge their work themselves:
 //     Work for CPU-bound work like a request of hpa-example, ChargeCPU for
 //     the cost of a request. A running container also burns a little CPU on
 //     its own (the idle rate of its image).
