@@ -1,0 +1,112 @@
+apiVersion: tabernetes.io/v1alpha1
+kind: Task
+id: deploy-canary
+domain: Application Deployment
+title: Canary next to a stable version
+namespace: task-canary
+text: |
+  In namespace task-canary, Service shop sends requests to Deployment
+  shop-v1: 3 replicas of hashicorp/http-echo:1.0.0 with the argument
+  -text=v1. Pod client can reach it: wget -qO- shop
+
+  Add Deployment shop-v2 with 1 replica of the same image and the
+  argument -text=v2, so that about 25 % of the requests to Service shop
+  reach v2. Do not change Service shop or Deployment shop-v1.
+setup:
+  manifests: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: shop-v1
+      labels:
+        app: shop
+        version: v1
+    spec:
+      replicas: 3
+      selector:
+        matchLabels:
+          app: shop
+          version: v1
+      template:
+        metadata:
+          labels:
+            app: shop
+            version: v1
+        spec:
+          terminationGracePeriodSeconds: 0
+          containers:
+          - name: echo
+            image: hashicorp/http-echo:1.0.0
+            args: ["-text=v1"]
+            ports:
+            - containerPort: 5678
+    ---
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: shop
+    spec:
+      selector:
+        app: shop
+      ports:
+      - port: 80
+        targetPort: 5678
+    ---
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: client
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: client
+        image: busybox
+        command: ["sleep", "3600"]
+  kubectl:
+  - [rollout, status, deployment/shop-v1, --timeout=90s]
+  - [wait, pod/client, --for=condition=Ready, --timeout=90s]
+checks:
+- name: Deployment shop-v2 has 1 ready replica
+  kubectl: [get, deployment, shop-v2, -o, "jsonpath={.spec.replicas}/{.status.readyReplicas}"]
+  equals: 1/1
+- name: the pods of shop-v2 carry the label app=shop
+  kubectl: [get, deployment, shop-v2, -o, "jsonpath={.spec.template.metadata.labels.app}"]
+  equals: shop
+- name: Service shop still selects app=shop only
+  kubectl: [get, service, shop, -o, "jsonpath={.spec.selector}"]
+  equals: '{"app":"shop"}'
+- name: shop-v1 still has 3 replicas
+  kubectl: [get, deployment, shop-v1, -o, "jsonpath={.spec.replicas}/{.status.readyReplicas}"]
+  equals: 3/3
+- name: Service shop has 4 endpoints
+  kubectl: [get, endpointslices, -l, kubernetes.io/service-name=shop, -o, "jsonpath={range .items[*].endpoints[*]}x{end}"]
+  equals: xxxx
+- name: requests from client to shop reach v2
+  kubectl: [exec, client, --, sh, -c, "for i in $(seq 40); do wget -qO- -T 2 http://shop; done"]
+  contains: v2
+solution: |
+  kubectl -n task-canary apply -f - <<'EOF'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata:
+    name: shop-v2
+  spec:
+    replicas: 1
+    selector:
+      matchLabels:
+        app: shop
+        version: v2
+    template:
+      metadata:
+        labels:
+          app: shop
+          version: v2
+      spec:
+        containers:
+        - name: echo
+          image: hashicorp/http-echo:1.0.0
+          args: ["-text=v2"]
+          ports:
+          - containerPort: 5678
+  EOF
+  kubectl -n task-canary rollout status deployment/shop-v2

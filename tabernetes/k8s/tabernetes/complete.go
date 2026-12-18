@@ -52,6 +52,8 @@ func (s *shell) complete(line string, builtins []string) completion {
 		return s.completeCobra(runKubectl, words[1:])
 	case words[0] == "helm":
 		return s.completeCobra(helmComplete, words[1:])
+	case words[0] == "task":
+		c.items = completeTask(words[1:])
 	default:
 		c.items, c.noSpace = s.completeFile(word, nil, false)
 	}
@@ -59,7 +61,7 @@ func (s *shell) complete(line string, builtins []string) completion {
 }
 
 func commandNames(prefix string, builtins []string) []string {
-	names := append([]string{"kubectl", "k", "helm", "doom"}, builtins...)
+	names := append([]string{"kubectl", "k", "helm", "doom", "task"}, builtins...)
 	for name := range coreutils {
 		names = append(names, name)
 	}
@@ -76,6 +78,33 @@ func commandNames(prefix string, builtins []string) []string {
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
+}
+
+// completeTask completes the subcommands of task and the task ids. args
+// ends with the word under the cursor.
+func completeTask(args []string) []string {
+	var cands []string
+	switch {
+	case len(args) == 1:
+		cands = []string{"list", "start", "show", "check", "solution", "reset", "help"}
+	case len(args) == 2 && args[0] == "list":
+		cands = []string{"--reset"}
+	case len(args) == 2 && slices.Contains([]string{"start", "show", "check", "solution", "reset"}, args[0]):
+		tasks, _ := embeddedTasks()
+		for _, t := range tasks {
+			cands = append(cands, t.ID)
+		}
+		if args[0] == "reset" {
+			cands = append(cands, "--all")
+		}
+	}
+	var out []string
+	for _, c := range cands {
+		if strings.HasPrefix(c, args[len(args)-1]) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // completeCobra asks kubectl or helm itself, like their bash completion

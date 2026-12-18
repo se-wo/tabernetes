@@ -1,0 +1,70 @@
+apiVersion: tabernetes.io/v1alpha1
+kind: Task
+id: config-rbac
+domain: Application Environment, Configuration and Security
+title: A ServiceAccount with least privilege
+namespace: task-rbac
+text: |
+  Deployment monitor in namespace task-rbac runs with the ServiceAccount
+  default. In namespace task-rbac:
+
+  1. Create ServiceAccount monitor.
+  2. Create Role pod-reader that may get, list and watch pods, and
+     nothing else.
+  3. Create RoleBinding pod-reader that gives the Role to the
+     ServiceAccount monitor.
+  4. Make Deployment monitor run its pods as ServiceAccount monitor.
+
+  kubectl auth can-i ... --as=system:serviceaccount:task-rbac:monitor
+  tells what the ServiceAccount may do.
+setup:
+  manifests: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: monitor
+      labels:
+        app: monitor
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: monitor
+      template:
+        metadata:
+          labels:
+            app: monitor
+        spec:
+          terminationGracePeriodSeconds: 0
+          containers:
+          - name: monitor
+            image: busybox
+            command: ["sleep", "3600"]
+  kubectl:
+  - [rollout, status, deployment/monitor, --timeout=90s]
+checks:
+- name: ServiceAccount monitor exists
+  kubectl: [get, serviceaccount, monitor, -o, name]
+  equals: serviceaccount/monitor
+- name: monitor may list pods
+  kubectl: [auth, can-i, list, pods, --as=system:serviceaccount:task-rbac:monitor]
+  equals: "yes"
+- name: monitor may watch pods
+  kubectl: [auth, can-i, watch, pods, --as=system:serviceaccount:task-rbac:monitor]
+  equals: "yes"
+- name: monitor may not delete pods
+  kubectl: [auth, can-i, delete, pods, --as=system:serviceaccount:task-rbac:monitor]
+  equals: "no"
+  fails: true
+- name: Deployment monitor runs as ServiceAccount monitor
+  kubectl: [get, deployment, monitor, -o, "jsonpath={.spec.template.spec.serviceAccountName}"]
+  equals: monitor
+- name: the rollout of monitor is complete
+  kubectl: [rollout, status, deployment/monitor, --timeout=5s]
+solution: |
+  kubectl -n task-rbac create serviceaccount monitor
+  kubectl -n task-rbac create role pod-reader --verb=get,list,watch --resource=pods
+  kubectl -n task-rbac create rolebinding pod-reader --role=pod-reader \
+    --serviceaccount=task-rbac:monitor
+  kubectl -n task-rbac set serviceaccount deployment monitor monitor
+  kubectl -n task-rbac rollout status deployment/monitor

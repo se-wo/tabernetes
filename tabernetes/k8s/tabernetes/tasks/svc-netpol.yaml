@@ -1,0 +1,95 @@
+apiVersion: tabernetes.io/v1alpha1
+kind: Task
+id: svc-netpol
+domain: Services and Networking
+title: NetworkPolicy for a database
+namespace: task-netpol
+text: |
+  In namespace task-netpol, Pod db (label app=db) serves on port 80
+  behind Service db. Pods backend (label role=backend) and other can
+  both reach it today.
+
+  Create NetworkPolicy db-allow-backend so that only pods with the label
+  role=backend reach the pods with app=db, on TCP port 80. All other
+  incoming traffic to db is denied.
+setup:
+  manifests: |
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: db
+      labels:
+        app: db
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: db
+        image: nginx:1.27
+        ports:
+        - containerPort: 80
+    ---
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: db
+    spec:
+      selector:
+        app: db
+      ports:
+      - port: 80
+    ---
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: backend
+      labels:
+        role: backend
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: backend
+        image: busybox
+        command: ["sleep", "3600"]
+    ---
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: other
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: other
+        image: busybox
+        command: ["sleep", "3600"]
+  kubectl:
+  - [wait, pod/db, pod/backend, pod/other, --for=condition=Ready, --timeout=90s]
+checks:
+- name: NetworkPolicy db-allow-backend exists
+  kubectl: [get, networkpolicy, db-allow-backend, -o, name]
+  equals: networkpolicy.networking.k8s.io/db-allow-backend
+- name: backend reaches db
+  kubectl: [exec, backend, --, wget, -qO-, -T, "3", http://db]
+  contains: Welcome to nginx
+- name: other does not reach db
+  kubectl: [exec, other, --, sh, -c, "wget -qO- -T 2 http://db >/dev/null 2>&1 && echo open || echo blocked"]
+  equals: blocked
+solution: |
+  kubectl -n task-netpol apply -f - <<'EOF'
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    name: db-allow-backend
+  spec:
+    podSelector:
+      matchLabels:
+        app: db
+    policyTypes: ["Ingress"]
+    ingress:
+    - from:
+      - podSelector:
+          matchLabels:
+            role: backend
+      ports:
+      - protocol: TCP
+        port: 80
+  EOF
