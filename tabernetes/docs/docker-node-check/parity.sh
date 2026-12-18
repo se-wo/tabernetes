@@ -49,15 +49,15 @@ PARITY_CASES=(
 	"dns-nxdomain|name that does not exist|NXDOMAIN"
 )
 
-# Differences that are known and documented: "<case>/<node kind>" ->
+# Differences that are known and documented: "<case>:<node kind>" ->
 # "<result>|<why>". The node kinds are tab, worker and docker. A case that
 # gives this result passes as a known difference; any other result fails.
 declare -A PARITY_KNOWN=(
 	# README.md, "Known differences": nslookup of the tab is not the one of
 	# busybox, it uses the search path for every name. Tools and scripts
 	# that check names with kubernetes.default rely on it.
-	[nslookup-dots/tab]="ClusterIP|nslookup of the tab uses the search path"
-	[nslookup-dots/worker]="ClusterIP|nslookup of the tab uses the search path"
+	["nslookup-dots:tab"]="ClusterIP|nslookup of the tab uses the search path"
+	["nslookup-dots:worker"]="ClusterIP|nslookup of the tab uses the search path"
 )
 
 # parity_kind <node>: tab, worker or docker.
@@ -210,7 +210,7 @@ parity_cleanup() {
 }
 
 step_parity() {
-	local nodes=() node c name what want got cell kind ok all line started=""
+	local nodes=() node c name what want got cell cells kind ok all line started=""
 	if [ -n "${PARITY_NODES:-}" ]; then
 		read -ra nodes <<<"$PARITY_NODES"
 	else
@@ -257,26 +257,26 @@ step_parity() {
 	all=0
 	for c in "${PARITY_CASES[@]}"; do
 		IFS='|' read -r name what want <<<"$c"
-		line="| $name: $what | $want |"
+		line="| $name: $what | $want |" cells=""
 		ok=1
 		for node in "${nodes[@]}"; do
 			got="$(awk -F'\t' -v c="$name" '$1 == c { print $2 }' "$OUT/parity-$node.tsv")"
 			kind="$(parity_kind "$node")"
 			if [ "$got" = "$want" ]; then
 				cell="ok"
-			elif [ -n "${PARITY_KNOWN[$name/$kind]:-}" ] && [ "$got" = "${PARITY_KNOWN[$name/$kind]%%|*}" ]; then
-				cell="known: $got (${PARITY_KNOWN[$name/$kind]#*|})"
+			elif [ -n "${PARITY_KNOWN["$name:$kind"]:-}" ] && [ "$got" = "${PARITY_KNOWN["$name:$kind"]%%|*}" ]; then
+				cell="known: $got (${PARITY_KNOWN["$name:$kind"]#*|})"
 			else
 				cell="**$got**"
 				ok=0
 			fi
-			line="$line $cell |"
+			line="$line $cell |" cells="$cells $cell |"
 		done
 		echo "$line" >>"$OUT/parity.md"
 		if [ $ok = 1 ]; then
 			result PASS "$name: $what"
 		else
-			result FAIL "$name: $what: $(sed 's/^| [^|]*| [^|]*| //' <<<"$line")"
+			result FAIL "$name: $what:$cells"
 			all=1
 		fi
 	done
