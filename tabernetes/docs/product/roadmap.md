@@ -37,7 +37,7 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
 | Fix NodePort and hostNetwork from a Docker node to tab pods | T1 | #61 | the parity case passes |
 | Fix CPU accounting of busy shell loops | T1 | #62, #63 | `kubectl top` of a busy loop ≤ 1000m and ≤ its limit; test of charged ≤ measured CPU |
 | Boot, step 1: client rate limit of kube-controller-manager | T2 | `docs/boot-time.md` (PR #114) | median time to prompt ≤ 15 s |
-| CKAD coverage map: each competency of the five domains (design and build 20 %, deployment 20 %, observability and maintenance 15 %, environment, configuration and security 25 %, services and networking 20 %) marked works / works with a difference / missing | T3 | "Limits" of `README.md` | table in `docs/product/ckad-coverage.md` |
+| CKAD coverage map: each competency of the five domains (design and build 20 %, deployment 20 %, observability and maintenance 15 %, environment, configuration and security 25 %, services and networking 20 %) marked works / works with a difference / missing | T3 | "Limits" of `README.md` | table in [`docs/product/ckad-coverage.md`](ckad-coverage.md) |
 
 ## Next
 
