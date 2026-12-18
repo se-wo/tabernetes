@@ -16,8 +16,8 @@ Tabernetes covers it on the tab node.
   on 2026-12-18 from `raw.githubusercontent.com/cncf/curriculum/master/`,
   SHA-256 `7736d2f0291239d62e9fc618304413ee9b6e53fc4580aac70bf4328203c1c210`.
 - The competencies below are the lines of the PDF, word for word (the PDF
-  writes "depreciations"), except "CLI tools", which the style check of this
-  repository wants as "command-line tools".
+  writes "depreciations"). One word differs: the PDF has the short form of
+  "command-line tools", which the style check of this repository rejects.
 - Tabernetes: a local site build of 2026-12-18 with Kubernetes v1.37.2,
   Kustomize v5.8.1 and Helm v4.3.1, the same Kubernetes minor version as the
   curriculum. Only the tab node was used: no worker node, no Docker node.
