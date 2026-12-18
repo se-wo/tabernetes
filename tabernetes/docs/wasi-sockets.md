@@ -66,9 +66,9 @@ These items are not in the scope of this document:
 - Connections and client requests from a pod to the internet.
 - ICMP between nodes.
 - Multicast and broadcast.
-- NodePort and hostPort for UDP with an endpoint on `tab`. The host network
-  namespace of a Docker node does not reach tab pods (issue #61, section
-  4.4).
+- NodePort and hostPort for UDP with an endpoint on `tab`. The fix of issue
+  #61 lets the host network namespace of a Docker node reach tab pods, but
+  the parity table checks it for TCP only (section 4.4).
 - Bodies of HTTP requests and responses in parts (streams). Section 13
   gives the reason.
 - The current behavior of CoreDNS: it moves from the tab node to a Docker
@@ -199,10 +199,10 @@ These items are not in the scope of this document:
   node. On the GitHub runner, kube-network-policies runs and denies on the
   node (the step `netpol` of the Docker check, phase 0 of
   `docs/networking-policy.md`). A host kernel without `nft_queue` gives SKIP.
-- The host network namespace of a Docker node does not reach tab pods
-  (issue #61, `docs/docker-node-check.md`, lines 78 to 83). The kernel drops
-  packets on `tabpods1` with a node address as their source. Pods of the
-  Docker node reach tab pods.
+- The host network namespace of a Docker node reaches tab pods since the
+  fix of issue #61 (`docs/docker-node-check.md`, "Known limits"). Before,
+  the kernel dropped packets on `tabpods1` with a node address as their
+  source. The parity table checks it for TCP, not for UDP.
 - Without a proxy, a Docker node has no internet. It pulls only from the
   OCI mirror of its node image (`node/agent/imagemirror.go`). This mirror
   has the pause image and the images of the add-ons, for example
@@ -2486,7 +2486,7 @@ These differences stay after this design. `README.md` must show them.
 | CPU time of a component in `kubectl top` | Only from calls of imports and from waits. A loop without imports shows its time at its end. | The cgroup counts all time |
 | `nslookup` to the default server (the ClusterIP of `kube-dns`) without a ready endpoint of `kube-dns` | The service proxy gives the answer (UD19, `kubeDNSProto` in `tabnode_coredns.go`). With a ready endpoint on any node, UDP as on a Docker node (phase 5). | ";; connection timed out; no servers could be reached", exit 1 |
 | An answer of CoreDNS over UDP that is too large (UD22) | The header and the question with the TC bit, and no records | The TC bit and the records that fit |
-| NodePort and hostPort for UDP with an endpoint on `tab` | Out of scope | The host network namespace does not reach tab pods (issue #61) |
+| NodePort and hostPort for UDP with an endpoint on `tab` | Out of scope | Not checked: the fix of issue #61 is checked for TCP only |
 
 ## 12 Risks
 
@@ -2506,7 +2506,7 @@ These differences stay after this design. `README.md` must show them.
 | The Go thread moves the data of all sockets of pods. | Much network traffic of pods makes the control plane slower. This is the same reason as for the rejection of a TCP/IP stack in section 13, but only for traffic of pods. | The credits of section 8.4 set a limit to the memory. AC1 shows the time in the container. A later design can move bytes between workers with shared memory. |
 | The tests of NetworkPolicy on a Docker node must have nfqueue in a rootless node. | Deferred tests cannot run. | Closed (W5.0). The step `netpol` of the Docker check shows nfqueue on the GitHub runner: a NetworkPolicy denies a connection on node-1 in 2 seconds. Without `nft_queue`: SKIP. Deferred tests can be PASS or FAIL lines. |
 | A Docker node without a proxy has no internet (section 4.4). | The Docker check cannot pull the Rust test images. | Phase 0, item 18. |
-| The host network namespace of a Docker node does not reach tab pods (issue #61). | NodePort and hostPort for UDP cannot work with an endpoint on `tab`. | Out of scope. Section 11. |
+| The host network namespace of a Docker node reaches tab pods since issue #61, checked for TCP only. | NodePort and hostPort for UDP with an endpoint on `tab` are not checked. | Out of scope. Section 11. |
 | WASI 0.3 is near. jco-transpile already uses `preview3-shim`. | New components do not run on a tab node. | CO11 and CO12 give a clear text. A later design can add WASI 0.3. |
 | The shim and wasmtime 36.0.10 have different versions of the `wasi:*@0.2.x` interfaces. | A component can link on one node and fail on the other. | CO11 gives the status of runwasi and the name of the import. |
 | Old browsers have no JSPI (fact 14). | These browsers cannot run components. | CO10. Modules continue to run. |

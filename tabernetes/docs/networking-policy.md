@@ -658,6 +658,20 @@ Where the code differs from the design above:
   `rp_filter` 0 on `tabpods1` alone does not prevent this. Without the
   address, path H8 (TCP and UDP) did not work on such a node: the TPROXY
   rule accepted the packet, then the input route dropped it.
+- `tabpods1` has `accept_local` 1. Connections of the node itself to tab
+  pods (a `hostNetwork` pod, a NodePort with an endpoint on `tab`) arrive
+  with an address of the node as their source: flannel (`--ip-masq`) and
+  kube-proxy masquerade them on `tabpods0`. Without `accept_local` the input
+  route dropped them, and they timed out (#61).
+- `tabpods0` has no IPv4 address, so the kernel takes the first address with
+  scope global as the source there, for the route and for MASQUERADE. `lo`
+  comes first. The agent gives the apiserver address `10.0.0.1` scope host,
+  so the node IP is the only global address on `lo`, and the page accepts
+  it as the source. `ip addr replace` keeps the scope of an address that is
+  there, so the agent deletes and adds it when the scope is wrong. The
+  apiserver tunnel still listens on `10.0.0.1:6443`. At the start the agent
+  logs the source (`pod channel: connections of this node to tab pods leave
+  from ...`).
 - A second rule (`socket transparent 1`) delivers the answers to transparent
   dials whose source is outside the pod network: host traffic of a tab node
   in a Web Worker, which comes from its node IP.

@@ -192,14 +192,13 @@ func main() {
 	log.Printf("connected to the control plane in the browser, joining as %s (%s)", tok.Name, tok.IP)
 
 	if !*noKubelet {
-		for _, ip := range []string{apiserverIP, tok.IP} {
-			if err := addLoopbackIP(ip); err != nil {
-				log.Fatalf("adding %s to lo: %v", ip, err)
-			}
+		// Before the listener on apiserverIP:6443 below.
+		if err := setupLoopbackIPs(tok.IP); err != nil {
+			log.Fatal(err)
 		}
 	}
 	// The node opens the udp channel; the page never does (udplink.go).
-	t := &tunnel{pc: pc, udp: openUDPLink(ctx, pc)}
+	t := &tunnel{pc: pc, udp: openUDPLink(ctx, pc), nodeIP: tok.IP}
 	for _, addr := range []string{"127.0.0.1:6443", apiserverIP + ":6443"} {
 		l, err := net.Listen("tcp", addr)
 		if err != nil {
@@ -301,6 +300,9 @@ func answerOffer(ctx context.Context, pc *webrtc.PeerConnection, sdp string) (st
 type tunnel struct {
 	pc  *webrtc.PeerConnection
 	udp *udpLink // the udp channel (udplink.go)
+	// nodeIP is the IP of the node, the source the page accepts for
+	// connections from the node itself (logPodLinkSource).
+	nodeIP string
 }
 
 // serve forwards local TCP connections (kubelet, kube-proxy, pods) to the
@@ -412,11 +414,76 @@ func splice(c net.Conn, raw io.ReadWriteCloser) {
 
 // ---- node bootstrap ----
 
-func addLoopbackIP(addr string) error {
-	if net.ParseIP(addr) == nil {
-		return fmt.Errorf("invalid IP address %q", addr)
+// setupLoopbackIPs puts the apiserver address and the node IP on lo.
+//
+// The node IP must stay the only address with scope global on lo (#61).
+// Connections from the node to tab pods leave through tabpods0, which has
+// no IPv4 address. The kernel then takes the first address with scope
+// global, and lo comes first: for the route's source and for MASQUERADE
+// (kube-proxy, flannel --ip-masq) alike. The page accepts only the node IP
+// or the pod CIDR of the node as the source, so apiserverIP gets scope
+// host. It still answers on 6443, for the node and for pods. Any other
+// global address on lo before the node IP brings the bug back: the agent
+// logs the source at the start (logPodLinkSource).
+func setupLoopbackIPs(nodeIP string) error {
+	addrs := []loopbackAddr{{apiserverIP, "host"}, {nodeIP, "global"}}
+	for _, a := range addrs {
+		if net.ParseIP(a.ip) == nil {
+			return fmt.Errorf("adding %s to lo: invalid IP address", a.ip)
+		}
 	}
-	return ipCmd("addr", "replace", addr+"/32", "dev", "lo")
+	out, err := exec.Command("ip", "-o", "-4", "addr", "show", "dev", "lo").Output()
+	if err != nil {
+		return fmt.Errorf("ip addr show dev lo: %w", err)
+	}
+	for _, args := range loopbackAddrCmds(string(out), addrs) {
+		if err := ipCmd(args...); err != nil {
+			return fmt.Errorf("adding to lo: %w", err)
+		}
+	}
+	return nil
+}
+
+// loopbackAddr is a /32 address on lo with its scope.
+type loopbackAddr struct{ ip, scope string }
+
+// loopbackAddrCmds gives the ip commands that set the addresses on lo,
+// from the output of "ip -o -4 addr show dev lo". "ip addr replace" keeps
+// the scope of an address that is there, so an address with the wrong
+// scope is deleted and added again. An address with the right scope stays:
+// a restart does not move it while kubelet and kube-proxy use it.
+func loopbackAddrCmds(show string, addrs []loopbackAddr) [][]string {
+	scopes := map[string]string{}
+	for _, line := range strings.Split(show, "\n") {
+		f := strings.Fields(line)
+		addr, scope := "", "global"
+		for i := 0; i+1 < len(f); i++ {
+			switch f[i] {
+			case "inet":
+				addr = f[i+1]
+			case "scope":
+				scope = f[i+1]
+			}
+		}
+		if addr != "" {
+			scopes[addr] = scope
+		}
+	}
+	var cmds [][]string
+	for _, a := range addrs {
+		cidr := a.ip + "/32"
+		scope, ok := scopes[cidr]
+		switch {
+		case ok && scope == a.scope:
+		case ok:
+			cmds = append(cmds,
+				[]string{"addr", "del", cidr, "dev", "lo"},
+				[]string{"addr", "add", cidr, "dev", "lo", "scope", a.scope})
+		default:
+			cmds = append(cmds, []string{"addr", "add", cidr, "dev", "lo", "scope", a.scope})
+		}
+	}
+	return cmds
 }
 
 // ipCmd runs ip of iproute2, with its message in the error.

@@ -116,6 +116,21 @@ docs/docker-node-check/check.sh join parity leave   # and node-1
 PARITY_NODES="tab node-1" docs/docker-node-check/check.sh parity
 ```
 
+With a Docker node and `tab` in the list, the table has five more rows, for
+the Docker node only (the other columns are `n/a`). The target is the `web`
+of `tab`. The Docker node also gets `hostclient`, a `hostNetwork` pod:
+
+| Case | Expected |
+| --- | --- |
+| `cross-svc`: a pod of the Docker node to the tab ClusterIP | a web pod answers |
+| `cross-nodeport-pod`: a pod of the Docker node to `<node IP>:<tab NodePort>` | a web pod answers |
+| `host-pod`: `hostclient` to a tab pod IP | a web pod answers |
+| `host-nodeport-lo`: `hostclient` to `127.0.0.1:<tab NodePort>` | a web pod answers |
+| `ext-nodeport`: the Docker host to `<container IP>:<tab NodePort>` | a web pod answers; `n/a` when the host does not reach the node's own NodePort either (the agent without `CAP_SYS_ADMIN`, as with the flags of `join`) |
+
+Without a Docker node or without `tab`, the step prints one SKIP line for
+them. Before #61 was fixed, all but `cross-svc` timed out.
+
 What the first run found and fixed: busybox `httpd` in the tab was Apache
 (`tabnode_images_bbhttpd.go`), the tab's DNS had no SRV records
 (`tabnode_dns_srv.go`), and endpoints rotated instead of being picked at
@@ -146,9 +161,10 @@ random (#113). Known difference: `nslookup-dots`.
   controller. Its pods move only after the default 300 second toleration for
   `not-ready`, and the old pods stay `Terminating` until
   `kubectl delete node node-1`.
-- **The host of a Docker node does not reach tab pods (#61).** Pods of the
-  Docker node reach them, by pod IP and by service IP. A connection from the
-  node's own network namespace times out: the kernel drops it on the pod link
-  (`tabpods1`), because its source is an address of the node itself. So a
-  NodePort on the Docker node does not answer while the only endpoint is a pod
-  on `tab`, for example the Ingress on `<node IP>:30080`.
+- **Fixed: the host of a Docker node did not reach tab pods (#61).** A
+  connection from the node's own network namespace timed out, and so did a
+  NodePort on the Docker node whose only endpoint is a pod on `tab`. The
+  kernel dropped it on the pod link (`tabpods1`), because its source was an
+  address of the node itself. The agent now sets `accept_local` there, and
+  gives `10.0.0.1` on `lo` scope host, so the node IP is the source. The
+  cross-node rows of the parity table check it.
