@@ -925,7 +925,7 @@ MVP has 9 tasks, 3 in each of the domains Application Deployment;
 Application Environment, Configuration and Security; and Services and
 Networking:
 
-| Id | Task |
+| ID | Task |
 | --- | --- |
 | `deploy-rollout` | rolling update with a set strategy |
 | `deploy-canary` | canary next to a stable version |

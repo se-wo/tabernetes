@@ -7,7 +7,7 @@ task format and how to add a task.
 ## Files
 
 - `k8s/tabernetes/tasks/<id>.yaml`: one file per task, embedded in the
-  binary. The file name is the id.
+  binary. The filename is the ID.
 - `k8s/tabernetes/task_def.go`: the format and its rules (`validate`).
 - `k8s/tabernetes/task_run.go`: setup and checks.
 - `k8s/tabernetes/task.go`: the command.
@@ -92,7 +92,7 @@ Write checks that:
 ## Rules of `validate`
 
 - `apiVersion` and `kind` as above; `domain` one of the 5 CKAD domains.
-- `namespace` is a DNS label that starts with `task-`; ids and
+- `namespace` is a DNS label that starts with `task-`; IDs and
   namespaces are unique.
 - At least one check; `title` and `text` are set.
 - No kubectl argv sets the identity or the cluster: `--kubeconfig`,
@@ -105,7 +105,7 @@ Write checks that:
 ## Add a task
 
 1. Write `k8s/tabernetes/tasks/<id>.yaml`. Use only images the tab node
-   has built in (`nginx`, `busybox`, `hashicorp/http-echo:1.0.0`, ...)
+   has built-in (`nginx`, `busybox`, `hashicorp/http-echo:1.0.0`, ...)
    and features that work on the tab node (`docs/product/ckad-coverage.md`).
 2. Run the Go tests: `mise run test`. `TestTasksEmbedded` counts the
    tasks per domain; change it with the new task.
@@ -119,6 +119,6 @@ Write checks that:
 
 ## Progress
 
-The current task lives in the page. The ids of the finished tasks are
+The current task lives in the page. The IDs of the finished tasks are
 kept in the browser's `localStorage` under `tabernetes.tasks.done`;
 `task list --reset` forgets them. Nothing is sent anywhere.
