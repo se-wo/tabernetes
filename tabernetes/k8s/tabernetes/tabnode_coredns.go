@@ -470,7 +470,7 @@ func (s *serviceProxy) answerDNS(req []byte, proto string, st *corednsStats) ([]
 	resp := dnsmessage.Header{ID: h.ID, Response: true, RecursionDesired: h.RecursionDesired, RecursionAvailable: true,
 		Authoritative: bare == clusterDomain || strings.HasSuffix(bare, "."+clusterDomain) || strings.HasSuffix(bare, ".in-addr.arpa")}
 	rhdr := dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 30}
-	var answers []dnsmessage.Resource
+	var answers, extra []dnsmessage.Resource
 	switch {
 	case h.OpCode != 0:
 		resp.RCode = dnsmessage.RCodeNotImplemented
@@ -487,6 +487,29 @@ func (s *serviceProxy) answerDNS(req []byte, proto string, st *corednsStats) ([]
 		}
 		rhdr.Type = dnsmessage.TypePTR
 		answers = append(answers, dnsmessage.Resource{Header: rhdr, Body: &dnsmessage.PTRResource{PTR: ptr}})
+	case q.Type == dnsmessage.TypeSRV:
+		recs, ok := s.lookupSRV(bare)
+		if !ok {
+			// A name with other records (a pod, an endpoint, a host of
+			// the Corefile) exists: no SRV records, but not NXDOMAIN.
+			if _, exists := s.lookup(name, ""); !exists {
+				resp.RCode = dnsmessage.RCodeNameError
+			}
+			break
+		}
+		rhdr.Type = dnsmessage.TypeSRV
+		for _, r := range recs {
+			target, perr := dnsmessage.NewName(r.target + ".")
+			if perr != nil {
+				continue
+			}
+			answers = append(answers, dnsmessage.Resource{Header: rhdr, Body: &dnsmessage.SRVResource{Priority: r.priority, Weight: r.weight, Port: r.port, Target: target}})
+			if v4 := net.ParseIP(r.ip).To4(); v4 != nil {
+				a := dnsmessage.AResource{}
+				copy(a.A[:], v4)
+				extra = append(extra, dnsmessage.Resource{Header: dnsmessage.ResourceHeader{Name: target, Type: dnsmessage.TypeA, Class: dnsmessage.ClassINET, TTL: 30}, Body: &a})
+			}
+		}
 	default:
 		// One call of lookupName and so one chargeDNS for each query, over
 		// UDP and over TCP (AC3).
@@ -516,18 +539,19 @@ func (s *serviceProxy) answerDNS(req []byte, proto string, st *corednsStats) ([]
 	}
 	rcode := map[dnsmessage.RCode]string{dnsmessage.RCodeSuccess: "NOERROR", dnsmessage.RCodeNameError: "NXDOMAIN", dnsmessage.RCodeNotImplemented: "NOTIMP"}[resp.RCode]
 	st.count(proto, strings.TrimPrefix(q.Type.String(), "Type"), rcode)
-	msg, err := buildDNS(resp, q, answers, edns, udpSize)
+	msg, err := buildDNS(resp, q, answers, extra, edns, udpSize)
 	if err != nil || proto != "udp" || len(msg) <= udpSize {
 		return msg, err
 	}
 	// Too large for UDP: the TC bit and no partial record set (UD22).
 	resp.Truncated = true
-	return buildDNS(resp, q, nil, edns, udpSize)
+	return buildDNS(resp, q, nil, nil, edns, udpSize)
 }
 
-// buildDNS packs an answer. With edns, the answer has an OPT record with the
+// buildDNS packs an answer. extra goes in the additional section (the A
+// records of SRV targets). With edns, the answer has an OPT record with the
 // UDP size of the query, as CoreDNS does.
-func buildDNS(h dnsmessage.Header, q dnsmessage.Question, answers []dnsmessage.Resource, edns bool, udpSize int) ([]byte, error) {
+func buildDNS(h dnsmessage.Header, q dnsmessage.Question, answers, extra []dnsmessage.Resource, edns bool, udpSize int) ([]byte, error) {
 	b := dnsmessage.NewBuilder(make([]byte, 0, 512), h)
 	b.EnableCompression()
 	if err := b.StartQuestions(); err != nil {
@@ -539,24 +563,33 @@ func buildDNS(h dnsmessage.Header, q dnsmessage.Question, answers []dnsmessage.R
 	if err := b.StartAnswers(); err != nil {
 		return nil, err
 	}
-	var err error
-	for _, r := range answers {
+	add := func(r dnsmessage.Resource) error {
 		switch body := r.Body.(type) {
 		case *dnsmessage.AResource:
-			err = b.AResource(r.Header, *body)
+			return b.AResource(r.Header, *body)
 		case *dnsmessage.CNAMEResource:
-			err = b.CNAMEResource(r.Header, *body)
+			return b.CNAMEResource(r.Header, *body)
 		case *dnsmessage.PTRResource:
-			err = b.PTRResource(r.Header, *body)
+			return b.PTRResource(r.Header, *body)
+		case *dnsmessage.SRVResource:
+			return b.SRVResource(r.Header, *body)
 		}
-		if err != nil {
+		return nil
+	}
+	for _, r := range answers {
+		if err := add(r); err != nil {
+			return nil, err
+		}
+	}
+	if err := b.StartAdditionals(); err != nil {
+		return nil, err
+	}
+	for _, r := range extra {
+		if err := add(r); err != nil {
 			return nil, err
 		}
 	}
 	if edns {
-		if err := b.StartAdditionals(); err != nil {
-			return nil, err
-		}
 		var rh dnsmessage.ResourceHeader
 		if err := rh.SetEDNS0(udpSize, dnsmessage.RCodeSuccess, false); err != nil {
 			return nil, err

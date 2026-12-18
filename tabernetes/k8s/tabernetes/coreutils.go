@@ -1816,10 +1816,17 @@ const nslookupNoServer = ";; connection timed out; no servers could be reached"
 func nslookup(ctx context.Context, hc interp.HandlerContext, args []string, _ interp.ExecHandlerFunc) error {
 	var names []string
 	vc := false
+	typ := dnsmessage.TypeA
 	for _, a := range args {
 		switch {
 		case a == "-vc":
 			vc = true
+		case strings.HasPrefix(a, "-type=") || strings.HasPrefix(a, "-query=") || strings.HasPrefix(a, "-q="):
+			t, ok := nslookupTypes[strings.ToLower(a[strings.Index(a, "=")+1:])]
+			if !ok {
+				return fail(hc, 1, "nslookup: invalid query type '%s'", a[strings.Index(a, "=")+1:])
+			}
+			typ = t
 		case !strings.HasPrefix(a, "-"):
 			names = append(names, a)
 		}
@@ -1853,7 +1860,6 @@ func nslookup(ctx context.Context, hc interp.HandlerContext, args []string, _ in
 	}
 
 	name := strings.ToLower(names[0])
-	typ := dnsmessage.TypeA
 	var candidates []string
 	if ip := net.ParseIP(name); ip != nil {
 		candidates, typ = []string{reverseName(ip)}, dnsmessage.TypePTR
@@ -1890,20 +1896,32 @@ func nslookup(ctx context.Context, hc interp.HandlerContext, args []string, _ in
 				fmt.Fprintf(hc.Stdout, "Name:\t%s\nAddress: %s\n", owner, net.IP(b.A[:]))
 			case *dnsmessage.PTRResource:
 				fmt.Fprintf(hc.Stdout, "%s\tname = %s\n", owner, strings.TrimSuffix(b.PTR.String(), "."))
+			case *dnsmessage.SRVResource:
+				fmt.Fprintf(hc.Stdout, "%s\tservice = %d %d %d %s\n", owner, b.Priority, b.Weight, b.Port, strings.TrimSuffix(b.Target.String(), "."))
 			}
+		}
+		if len(m.Answers) == 0 && typ != dnsmessage.TypeA {
+			fmt.Fprintf(hc.Stdout, "*** Can't find %s: No answer\n", fqdn)
 		}
 		fmt.Fprintln(hc.Stdout)
 		return nil
 	}
 	missing := candidates[0]
-	if typ == dnsmessage.TypeA {
+	if typ != dnsmessage.TypePTR {
 		missing = name
-		if !strings.Contains(name, ".") {
+		if typ == dnsmessage.TypeA && !strings.Contains(name, ".") {
 			missing = name + "." + clusterNamespace(ctx) + ".svc.cluster.local"
 		}
 	}
 	fmt.Fprintf(hc.Stdout, "** server can't find %s: NXDOMAIN\n\n", strings.TrimSuffix(missing, "."))
 	return interp.ExitStatus(1)
+}
+
+// nslookupTypes are the query types of nslookup -type=.
+var nslookupTypes = map[string]dnsmessage.Type{
+	"a": dnsmessage.TypeA, "aaaa": dnsmessage.TypeAAAA, "cname": dnsmessage.TypeCNAME,
+	"ptr": dnsmessage.TypePTR, "srv": dnsmessage.TypeSRV, "txt": dnsmessage.TypeTXT,
+	"ns": dnsmessage.TypeNS, "mx": dnsmessage.TypeMX, "soa": dnsmessage.TypeSOA,
 }
 
 // dnsSearch is the list of names that the resolver of a pod in namespace
