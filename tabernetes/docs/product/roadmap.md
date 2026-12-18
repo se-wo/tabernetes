@@ -40,7 +40,7 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
 
 | Item | Theme | Builds on | Done when |
 | --- | --- | --- | --- |
-| Practice mode, MVP: the `task` command lists tasks, sets up the start state, and `task check` verifies the result with kubectl queries; 9 tasks, 3 in each of 3 CKAD domains ([docs/practice-tasks.md](../practice-tasks.md)); issue n/a | T3 | coverage map, #130 | the experiment below can start |
+| Practice mode, MVP: the `task` command lists tasks, sets up the start state, and `task check` verifies the result with kubectl queries; 9 tasks, 3 in each of 3 CKAD domains ([docs/practice-tasks.md](../practice-tasks.md)) | T3 | coverage map, #130 | the experiment below can start |
 
 ## Next
 

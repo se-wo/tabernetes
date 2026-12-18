@@ -17,7 +17,7 @@ const ids = async () => {
 test("task list shows 9 tasks and the feedback link", async () => {
   const list = await ids();
   assert.equal(list.length, 9, list.join(" "));
-  assert.match(await sh("task help"), /issues\/new/);
+  assert.match(await sh("task help"), /issues\/new\?template=practice-feedback\.md/);
 });
 
 test("every task: start, check fails, solution, check passes", async (t) => {

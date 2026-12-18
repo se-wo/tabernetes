@@ -184,7 +184,7 @@ export async function startTerminal(el, opts) {
         "  task start <id>          set up a task and show it; task show shows it again",
         "  task check               check your result; task solution <id> shows one",
         "  task reset [<id>|--all]  delete the namespace of a task",
-        "  feedback: https://github.com/se-wo/tabernetes/issues/new",
+        "  feedback: https://github.com/se-wo/tabernetes/issues/new?template=practice-feedback.md",
         "",
         "Terminal",
         "  join                     connect a real node via WebRTC (needs docker)",

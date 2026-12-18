@@ -954,7 +954,7 @@ that you can run yourself. They run as the admin, whatever
 so a rollout or an endpoint can settle. Which tasks you finished stays in
 the `localStorage` of the browser; nothing is sent anywhere. A wrong
 check, or something that differs from a real cluster: please open an
-[issue](https://github.com/se-wo/tabernetes/issues/new).
+[issue](https://github.com/se-wo/tabernetes/issues/new?template=practice-feedback.md).
 [docs/practice-tasks.md](docs/practice-tasks.md) describes the task
 format.
 
