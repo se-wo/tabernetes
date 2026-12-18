@@ -8,5 +8,9 @@
     "@bytecodealliance/preview2-shim": "0.31.1",
     "esbuild": "0.28.2",
     "playwright": "1.63.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.13",
+    "tar": "^8.1.9"
   }
 }

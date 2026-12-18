@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "extraKnownMarketplaces": {
+    "hve-squad-claude": {
+      "source": {
+        "source": "github",
+        "repo": "se-wo/hve-squad-claude",
+        "ref": "98b79314712b3ca0fee653f310d00f3ddc6573d5"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "hve-squad@hve-squad-claude": true
+  }
+}
