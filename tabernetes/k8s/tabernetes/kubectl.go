@@ -13,6 +13,7 @@ import (
 	"k8s.io/cli-runtime/pkg/genericclioptions"
 	"k8s.io/cli-runtime/pkg/genericiooptions"
 	"k8s.io/client-go/rest"
+	klogv2 "k8s.io/klog/v2"
 	kubectlcmd "k8s.io/kubectl/pkg/cmd"
 	cmdutil "k8s.io/kubectl/pkg/cmd/util"
 )
@@ -29,6 +30,11 @@ func init() {
 	// runKubectl recovers in the goroutine of the invocation, so the process
 	// survives and the message ends up in the right terminal stream.
 	cmdutil.BehaviorOnFatal(func(msg string, c int) { panic(exitPanic{c, msg}) })
+	// klog.Exitf and klog.Fatalf end in klog.OsExit, for example in the
+	// sorter of "kubectl get --sort-by" on a field that cannot be sorted.
+	// klog has written the message already. In a goroutine without a
+	// recover, the panic still ends the program, as os.Exit would.
+	klogv2.OsExit = func(c int) { panic(exitPanic{c, ""}) }
 }
 
 // jsWriter forwards writes to a JS callback.
