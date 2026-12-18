@@ -230,7 +230,8 @@ parity_cross_run() {
 		printf '$ [docker host] curl -m 8 http://%s:%s\n%s\n' "$cip" "$np" "$out" >>"$OUT/$step.txt"
 		printf 'ext-nodeport\t%s\n' "$(parity_backend "$out")" >>"$res"
 	else
-		printf 'ext-nodeport\tno container %s\n' "$N" >>"$res"
+		# No container of this name, or no IP of its own (host network).
+		printf 'ext-nodeport\tn/a\n' >>"$res"
 	fi
 }
 
@@ -329,6 +330,8 @@ step_parity() {
 			got="$(awk -F'\t' -v c="$name" '$1 == c { print $2 }' "$OUT/parity-$node.tsv")"
 			kind="$(parity_kind "$node")"
 			if [ -z "$got" ] && [ "$kind" != docker ] && [[ " ${PARITY_CROSS_CASES[*]} " == *" $c "* ]]; then
+				cell="n/a"
+			elif [ "$got" = "n/a" ]; then
 				cell="n/a"
 			elif [ "$got" = "$want" ]; then
 				cell="ok"

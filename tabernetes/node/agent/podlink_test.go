@@ -90,6 +90,9 @@ func TestPodLinkHostNetns(t *testing.T) {
 	if out, err := exec.Command("sh", "-c", "ip addr replace 10.0.0.1/32 dev lo && ip addr replace 10.0.0.2/32 dev lo").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
+	// TestPodLinkNetns uses 10.0.0.2 as the IP of a remote tab node: take
+	// the addresses off lo again.
+	defer exec.Command("sh", "-c", "ip addr del 10.0.0.1/32 dev lo; ip addr del 10.0.0.2/32 dev lo").Run()
 	for i := 0; i < 2; i++ { // the second time as after a restart
 		if err := setupLoopbackIPs("10.0.0.2"); err != nil {
 			t.Fatal(err)
