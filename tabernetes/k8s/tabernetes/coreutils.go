@@ -1907,9 +1907,9 @@ func nslookup(ctx context.Context, hc interp.HandlerContext, args []string, _ in
 		return nil
 	}
 	missing := candidates[0]
-	if typ == dnsmessage.TypeA {
+	if typ != dnsmessage.TypePTR {
 		missing = name
-		if !strings.Contains(name, ".") {
+		if typ == dnsmessage.TypeA && !strings.Contains(name, ".") {
 			missing = name + "." + clusterNamespace(ctx) + ".svc.cluster.local"
 		}
 	}

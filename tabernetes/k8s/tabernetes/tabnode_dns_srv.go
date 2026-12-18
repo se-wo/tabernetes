@@ -89,12 +89,20 @@ func (s *serviceProxy) lookupSRV(name string) (recs []srvRecord, ok bool) {
 	host := svcName + "." + ns + ".svc." + clusterDomain
 	switch {
 	case svc.Spec.Type == v1.ServiceTypeExternalName:
-		// CoreDNS answers with the CNAME only.
-		return nil, true
+		// The external name is the target, as in CoreDNS.
+		target := strings.TrimSuffix(strings.ToLower(svc.Spec.ExternalName), ".")
+		for _, p := range svc.Spec.Ports {
+			if match(p.Name, p.Protocol) {
+				recs = append(recs, srvRecord{port: uint16(p.Port), target: target})
+			}
+		}
+		if len(svc.Spec.Ports) == 0 && portLabel == "" {
+			recs = append(recs, srvRecord{target: target})
+		}
 	case svc.Spec.ClusterIP != v1.ClusterIPNone:
 		for _, p := range svc.Spec.Ports {
 			if match(p.Name, p.Protocol) {
-				recs = append(recs, srvRecord{port: uint16(p.Port), target: host})
+				recs = append(recs, srvRecord{port: uint16(p.Port), target: host, ip: svc.Spec.ClusterIP})
 			}
 		}
 	default:
@@ -134,8 +142,9 @@ func (s *serviceProxy) lookupSRV(name string) (recs []srvRecord, ok bool) {
 			}
 		}
 	}
-	if len(recs) == 0 && portLabel != "" {
-		// No such port: the name does not exist.
+	if len(recs) == 0 {
+		// No such port, or a headless Service without ready endpoints:
+		// CoreDNS answers NXDOMAIN (errNoItems).
 		return nil, false
 	}
 	// CoreDNS shares the weight 100 between the records of one priority.

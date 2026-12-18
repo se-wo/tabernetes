@@ -164,7 +164,9 @@ parity_run() {
 		printf 'dns-srv\t%s\n' "$(grep -Ev '^(Server|Address:.*:53|$)' <<<"$out" | head -1 | cut -c1-60)" >>"$res"
 	fi
 	out="$(parity_exec "$node" "cat /etc/resolv.conf")"
-	printf 'dns-search\t%s\n' "$(sed -n 's/^search[[:space:]]*//p' <<<"$out" | sed "s/\b$ns\b/<ns>/g;s/[[:space:]]*$//")" >>"$res"
+	# The first three: the kubelet of a Docker node appends the search
+	# domains of its host (on GitHub runners *.cloudapp.net).
+	printf 'dns-search\t%s\n' "$(sed -n 's/^search[[:space:]]*//p' <<<"$out" | awk '{ print $1, $2, $3 }' | sed "s/\b$ns\b/<ns>/g")" >>"$res"
 	out="$(parity_exec "$node" "wget -qO- -T 5 http://web.$ns")"
 	printf 'dns-partial\t%s\n' "$(parity_backend "$out")" >>"$res"
 	out="$(parity_exec "$node" "nslookup web.$ns")"
@@ -195,6 +197,18 @@ EOF"
 		wait_for "kubectl get deploy -n parity-$1 web --no-headers" '^web +2/2 ' 180
 }
 
+# parity_cleanup <started worker or ""> <nodes...>: deletes the namespaces
+# and the worker node that the step started: the next join numbers the
+# Docker node after the workers (node-2), and the other steps want node-1.
+parity_cleanup() {
+	local started=$1 node
+	shift
+	for node in "$@"; do
+		run tab run "kubectl delete namespace parity-$node --ignore-not-found --wait=false"
+	done
+	[ -z "$started" ] || run tab run "rmnode --force $started"
+}
+
 step_parity() {
 	local nodes=() node c name what want got cell kind ok all line started=""
 	if [ -n "${PARITY_NODES:-}" ]; then
@@ -214,6 +228,7 @@ step_parity() {
 	for node in "${nodes[@]}"; do
 		if ! wait_for "kubectl get node $node --no-headers" ' Ready ' 120; then
 			result FAIL "node $node is not Ready"
+			parity_cleanup "$started" "${nodes[@]}"
 			return 1
 		fi
 	done
@@ -222,6 +237,7 @@ step_parity() {
 			k get pods -n "parity-$node" -o wide
 			k describe pods -n "parity-$node"
 			result FAIL "the objects on $node did not start"
+			parity_cleanup "$started" "${nodes[@]}"
 			return 1
 		fi
 	done
@@ -265,12 +281,6 @@ step_parity() {
 		fi
 	done
 	cat "$OUT/parity.md" >>"$OUT/$step.txt"
-	for node in "${nodes[@]}"; do
-		run tab run "kubectl delete namespace parity-$node --wait=false"
-	done
-	# The worker that this step started goes again: the next join numbers
-	# the Docker node after the workers (node-2), and the other steps want
-	# node-1.
-	[ -z "$started" ] || run tab run "rmnode --force $started"
+	parity_cleanup "$started" "${nodes[@]}"
 	return $all
 }

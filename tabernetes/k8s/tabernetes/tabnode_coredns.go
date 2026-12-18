@@ -490,7 +490,11 @@ func (s *serviceProxy) answerDNS(req []byte, proto string, st *corednsStats) ([]
 	case q.Type == dnsmessage.TypeSRV:
 		recs, ok := s.lookupSRV(bare)
 		if !ok {
-			resp.RCode = dnsmessage.RCodeNameError
+			// A name with other records (a pod, an endpoint, a host of
+			// the Corefile) exists: no SRV records, but not NXDOMAIN.
+			if _, exists := s.lookup(name, ""); !exists {
+				resp.RCode = dnsmessage.RCodeNameError
+			}
 			break
 		}
 		rhdr.Type = dnsmessage.TypeSRV

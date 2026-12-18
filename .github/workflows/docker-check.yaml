@@ -25,6 +25,7 @@ on:
       - tabernetes/k8s/tabernetes/tabnode_dial.go
       - tabernetes/k8s/tabernetes/tabnode_dns*.go
       - tabernetes/k8s/tabernetes/tabnode_images_bbhttpd.go
+      - tabernetes/k8s/tabernetes/tabnode_images_web.go
       - tabernetes/k8s/tabernetes/nodeworker.go
       - tabernetes/k8s/tabernetes/coreutils.go
       - tabernetes/web/src/join.js

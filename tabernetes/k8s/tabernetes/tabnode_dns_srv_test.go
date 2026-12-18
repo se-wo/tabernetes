@@ -61,6 +61,7 @@ func TestDNSSRV(t *testing.T) {
 		{"_dns._tcp.web.default.svc.cluster.local", dnsmessage.RCodeNameError, nil},
 		{"_nope._tcp.web.default.svc.cluster.local", dnsmessage.RCodeNameError, nil},
 		{"_http._tcp.nope.default.svc.cluster.local", dnsmessage.RCodeNameError, nil},
+		{"nope.default.svc.cluster.local", dnsmessage.RCodeNameError, nil},
 		// Headless: one record per ready endpoint, the hostname or the IP
 		// with dashes, the port of the endpoint.
 		{"_dns._udp.hl.default.svc.cluster.local", dnsmessage.RCodeSuccess, []string{"10-244-0-5.hl.default.svc.cluster.local.:53/50", "db-0.hl.default.svc.cluster.local.:53/50"}},
@@ -77,6 +78,17 @@ func TestDNSSRV(t *testing.T) {
 				break
 			}
 		}
+	}
+
+	// A name that exists with other records: no SRV, but not NXDOMAIN.
+	m0 := srvQuery(t, s, "10-244-0-5.hl.default.svc.cluster.local", dnsmessage.TypeSRV)
+	if m0.RCode != dnsmessage.RCodeSuccess || len(m0.Answers) != 0 {
+		t.Errorf("endpoint name: %v %d answers", m0.RCode, len(m0.Answers))
+	}
+	// A ClusterIP Service: the A record of the target is additional.
+	m0 = srvQuery(t, s, "_http._tcp.web.default.svc.cluster.local", dnsmessage.TypeSRV)
+	if len(m0.Additionals) != 1 || m0.Additionals[0].Body.(*dnsmessage.AResource).A != [4]byte{10, 96, 1, 1} {
+		t.Errorf("additional of web: %+v", m0.Additionals)
 	}
 
 	// The A records of the targets of a headless Service are additional
