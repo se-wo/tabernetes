@@ -8,6 +8,13 @@ marks of this change.
 
 ## Summary
 
+- **Step 1 (2026-12-18): the controller-manager now runs with
+  `--kube-api-qps=100 --kube-api-burst=300`.** The prompt comes in
+  **11.8 s** instead of 14.1 s (median over 24 boots each, same machine,
+  same day, builds alternated; the machine was faster that day than for
+  the 18 s below). The wait for the pod CIDR is gone (3.9 s -> 0.06 s).
+  See [Step 1: the client rate limit](#step-1-the-client-rate-limit).
+  The rest of this document is the measurement of 2026-11-20 that led to it.
 - **The boot takes about 18 seconds**, not 15: median 18.2 s over 24 boots
   (p25-p75 16.8-19.7 s), 17.9 s without the marks. A first visit, a return
   visit and a reload take the same time within the spread: nothing of a
@@ -26,7 +33,7 @@ marks of this change.
   limit of the controller-manager (QPS 20, burst 30): a test build with a
   higher limit and the same per-controller ServiceAccounts reached the
   prompt **3.2 s earlier** (14.2 s), with the first pod as fast as before.
-  This is the top [candidate](#candidates).
+  This was the top [candidate](#candidates), done in step 1.
 - The prompt waits for all of the controller-manager. So a pod typed at the
   prompt is Ready in 0.7 s and answers HTTP in 0.7 s, the same as 1.5 s or
   3 s later.
@@ -423,14 +430,75 @@ at the boot is almost all the client rate limit of the controller-manager,
 not the ServiceAccounts, tokens and clients themselves (~0.5 s of building
 remain).
 
+## Step 1: the client rate limit
+
+On 2026-12-18 the controller-manager got `--kube-api-qps=100
+--kube-api-burst=300` (`controllerManagerArgs` in `main.go`; a unit test
+keeps the burst at 200 or more). The burst covers the ~180 ServiceAccount
+and token requests of the controller build and the first informer lists.
+Not 1000/2000 as in the test above: after the boot the limit bounds the
+share of the one Go thread that a runaway controller can take from the
+terminal and the nodes. 100 QPS is already a large share of what the
+thread serves, but well below 1000.
+
+Method: `origin/main` `3d90d6c` (old) against the same tree with the two
+flags (new). Headline: no marks, 8 rounds of first visit, return visit and
+reload per build, builds alternated per round in ABBA order, 48 boots.
+Phases: 4 first visits per build with marks, ABBA, `kubectl run` at the
+prompt, 30 s settle. Same 4-core container class as above; another
+headless Chromium of an unrelated session was idle on the machine.
+
+| | old (QPS 20, burst 30) | new (QPS 100, burst 300) |
+| --- | --- | --- |
+| prompt, no marks, all 24 | 14146 (13483-14921, 11252-15581) | 11751 (11496-11949, 9351-12484) |
+| first / return / reload, no marks (medians) | 14212 / 14857 / 13478 | 11769 / 11782 / 9646 |
+| prompt, marks, first visit | 15224 (14741-15701) | 12047 (12016-12158) |
+| controller-manager: start to its first controller start | 5526 (5521-5749) | 562 (555-620) |
+| node IPAM controller starts (ms after navigation) | 13044 (12681-13488) | 7996 (7881-8121) |
+| tab node: wait for the pod CIDR | 3914 (3807-4246) | 60 (55-66) |
+| addons phase | 2653 (2606-2677) | 4420 (4331-4527) |
+| end of `boot()` to the prompt | 1433 (1234-1587) | 515 (457-568) |
+| Go busy / idle, `go.run` to the prompt | 11184 / 2493 | 10578 / 187 |
+| first pod at the prompt: Ready / HTTP | 711 / 666 | 731 / 886 |
+| CoreDNS / metrics-server Ready after the prompt | 9.3 / 19.6 s | 10.2 / 21.2 s |
+| Wasm memory at the prompt | 400 MiB | 429 MiB |
+
+The gain is 2.4 s (3.2 s with marks), as the test build predicted. The
+controller build drops to 0.6 s, as fast as with 1000/2000 (0.77 s), so
+100/300 leaves no throttling on the boot path. The addons Ready later
+relative to the prompt but earlier after the navigation. The memory at the
+prompt is higher, probably because more of the controllers' work is done
+by then. The first pod answers HTTP about 200 ms later at the prompt; with
+4 boots each this is within the spread and was not looked into.
+No boot logged client-go's `"Waited before sending request"` (it needs a
+single wait over 1 s; the old build waits ~50 ms per request, one after
+the other). Both builds answered one request with 429, a `WATCH` of
+`clusternetworkpolicies` at the start, unrelated to the limit.
+
+Load after the boot, one run per build, `addnode` worker joined,
+`kubectl get nodes` typed every second meanwhile (median / max ms):
+
+| | old | new |
+| --- | --- | --- |
+| idle | 38 / 45 | 36 / 62 |
+| `kubectl create deployment load --replicas=100` until 100 Running | 6.9 s, 57 / 794 | 5.3 s, 46 / 734 |
+| `kubectl delete deployment load` (GC cascade) until no pods | 5.7 s, 293 / 558 | 3.2 s, 45 / 45 |
+| `kubectl delete namespace` (35 ConfigMaps, Secrets and Services, a Deployment of 5, a Job) | 11.1 s, 33 / 48 | 10.8 s, 34 / 44 |
+
+No node went NotReady (no `NodeNotReady` event), with the worker joined
+after the boot and, in the new build, with `addnode` typed at the prompt.
+The old build logged one `"Waited before sending request"` (1.04 s, `POST`
+pods) during the scale-up; the new build none.
+
 ## Candidates
 
 Ranked by the expected gain in time to the prompt against the cost. The
 gains come from the measurements above; where they are an upper bound, it
 says so.
 
-1. **Lift the client rate limit of the controller-manager during the
-   boot.** Measured: prompt -3.2 s (17.4 -> 14.2 s), first pod unchanged,
+1. **Done in [step 1](#step-1-the-client-rate-limit): -2.4 s (14.1 ->
+   11.8 s).** Lift the client rate limit of the controller-manager during the
+   boot. Measured before: prompt -3.2 s (17.4 -> 14.2 s), first pod unchanged,
    per-controller ServiceAccounts kept. Cost: two flags
    (`--kube-api-qps`, `--kube-api-burst`), or a higher limit only for the
    client that `DynamicControllerClientBuilder` uses (a patch). Risk: low;
@@ -459,8 +527,9 @@ says so.
    saves up to the 4.3 s wait for the pod CIDR, but most of the work only
    moves: the build of the other controllers (rate limited) then runs after
    the prompt, where a typed command waits behind it (no preemption). After
-   candidate 1 the wait for the pod CIDR is 0.1 s, so the gain left is
-   small. Cost: a patch of the controller-manager (`patch.go`). Do 1 first.
+   candidate 1 the wait for the pod CIDR is 0.06 s, so the gain left is
+   ~0.1 s. Cost: a patch of the controller-manager (`patch.go`). The
+   largest items left are the seed (2) and the GC (5).
 4. **Hibernation or a snapshot of the control plane memory** for the return
    visit. A return visit costs as much as a first one (18.9 s against
    18.8 s), because nothing is kept. A snapshot would skip ~16.5 s of Go
