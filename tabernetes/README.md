@@ -313,13 +313,13 @@ Some numbers are measured, the others are models
 
 | Number | How | Anchored to | How far off |
 | --- | --- | --- | --- |
-| Node CPU | measured: the time the page runs the WebAssembly instance (`countBusy`, `web/src/clock.js`); more when the models of the pods charge more | the clock of the page | exact for the instance |
+| Node CPU | measured: the time the page runs the WebAssembly instance (`countBusy`, `web/src/clock.js`); more only when a model charges more than ran | the clock of the page | exact for the instance |
 | Node memory | measured: what the Go runtime holds, plus the models of the containers | `runtime.MemStats` | the containers' part is a model |
 | CPU of the four control plane pods | modelled: the node CPU, less the work charged to containers and less the garbage collector, split by the bytes each component moved (etcd: its listener; apiserver: etcd bytes and all client bodies; the others: the bodies of their own clients, watch streams included) | measured node CPU, byte counters, `/cpu/classes/gc` | see below |
 | Memory of `etcd-tab` | measured: the bytes of its store (kept revisions and watch log) plus its share of the goroutine stacks | the store | close; gRPC buffers not counted |
 | Memory of the other three control plane pods | modelled: live heap and stacks without the store, split by the goroutines of each component (counted 45 s after the node starts, then every 5 minutes; before that in four even parts, one for the node) | `/gc/heap/live:bytes`, the stacks | not checked |
 | Add-ons | memory and idle CPU modelled (CoreDNS 13, metrics-server 18, local-path-provisioner 8, ingress-nginx 90 MiB); scrape parsing, metrics API and ingress reloads measured; DNS lookups and provisioner loops fixed costs | `kubectl top` of the real images: CoreDNS (11-12 MiB) and local-path-provisioner (7 MiB) compared on a Docker node, the other two not | rough |
-| Ordinary containers | modelled: shell commands, the work of the built-in programs, image size plus allocations | the image profiles | a shell loop shows more CPU than really ran |
+| Ordinary containers | modelled: shell commands, the work of the built-in programs, image size plus allocations | the image profiles | shell commands: the time between two commands without the yields, never twice for two shells; a busy loop shows half of the thread at most, or its limit |
 
 A `runtime/trace` of 30 s, idle and under load, compared the CPU of each
 control plane pod with the time its goroutines ran:
@@ -452,7 +452,9 @@ whole Go runtime of 100 MB and more, `addnode` stops at eight.
 Wasm has no preemption: a busy loop in a goroutine would freeze the tab.
 Every command of a native container yields, and a container that runs 10ms
 without blocking sleeps as long, so it gets half of the thread at most (less
-with `limits.cpu` below 500m).
+with `limits.cpu` below 500m). `kubectl top` shows the time the loop held the
+thread: about 500m at most on the tab, but about 1000m on a Docker node. That
+is a known difference.
 
 `limits.memory` works like the memory cgroup: a container that passes it ends
 with `OOMKilled` and exit code 137, and restarts by its restart policy. What
