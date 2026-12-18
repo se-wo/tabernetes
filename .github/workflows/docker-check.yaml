@@ -3,7 +3,8 @@ name: Docker check
 # The Docker check of tabernetes/docs/docker-node-check.md on a GitHub runner:
 # a Docker node with the node image of this commit joins the page in headless
 # Chromium, a real kubectl reaches the page through "join --kubectl", the step
-# netpol tries kube-network-policies (nfqueue) on the node, then the steps wasi-* run the tests of section 10.2 of
+# parity runs the parity table of #98 on the tab node, a worker node and the
+# Docker node, the step netpol tries kube-network-policies (nfqueue) on the node, then the steps wasi-* run the tests of section 10.2 of
 # tabernetes/docs/wasi-sockets.md on runwasi, and the node leaves with a bye.
 # The job fails when a step prints FAIL. On main, the job also pushes the test
 # images of tabernetes/wasm-images/images.txt (kind "component") to ghcr.io.
@@ -20,6 +21,11 @@ on:
       - tabernetes/k8s/tabernetes/tabnode_udp*.go
       - tabernetes/k8s/tabernetes/tabnode_flows.go
       - tabernetes/k8s/tabernetes/tabnode_coredns.go
+      - tabernetes/k8s/tabernetes/tabnode_net.go
+      - tabernetes/k8s/tabernetes/tabnode_dial.go
+      - tabernetes/k8s/tabernetes/tabnode_dns*.go
+      - tabernetes/k8s/tabernetes/tabnode_images_bbhttpd.go
+      - tabernetes/k8s/tabernetes/nodeworker.go
       - tabernetes/k8s/tabernetes/coreutils.go
       - tabernetes/web/src/join.js
       - tabernetes/web/src/wasi*.js
@@ -142,6 +148,15 @@ jobs:
           docs/docker-node-check/check.sh images join kubectl
           ! grep -q '^FAIL' "${OUT}/summary.txt"
 
+      # The parity table of #98 (docs/docker-node-check/parity.sh) on tab, a
+      # worker node and node-1, with the real CoreDNS on node-1.
+      - name: Parity, all nodes
+        working-directory: tabernetes
+        run: |
+          docs/docker-node-check/check.sh parity
+          cp "${OUT}/parity.md" "${OUT}/parity-all.md"
+          ! grep -q '^FAIL' "${OUT}/summary.txt"
+
       # Phase 0 of tabernetes/docs/networking-policy.md: nfqueue on the node.
       - name: NetworkPolicy
         working-directory: tabernetes
@@ -162,6 +177,15 @@ jobs:
           docs/docker-node-check/check.sh leave
           ! grep -q '^FAIL' "${OUT}/summary.txt"
 
+      # The table again after the leave: tab and the worker with the CoreDNS
+      # of the tab.
+      - name: Parity, tab and worker
+        working-directory: tabernetes
+        run: |
+          docs/docker-node-check/check.sh parity
+          cp "${OUT}/parity.md" "${OUT}/parity-tab.md"
+          ! grep -q '^FAIL' "${OUT}/summary.txt"
+
       - name: Summary
         if: always()
         run: |
@@ -170,7 +194,14 @@ jobs:
             echo '```text'
             cat "${OUT}/summary.txt" 2>/dev/null || echo "no summary"
             echo '```'
-            for f in "${OUT}"/kubectl.txt "${OUT}"/netpol.txt "${OUT}"/wasi-*.txt "${OUT}"/leave.txt; do
+            for f in "${OUT}"/parity-all.md "${OUT}"/parity-tab.md; do
+              [ -e "${f}" ] || continue
+              echo
+              echo "### $(basename "${f}" .md)"
+              echo
+              cat "${f}"
+            done
+            for f in "${OUT}"/kubectl.txt "${OUT}"/parity.txt "${OUT}"/netpol.txt "${OUT}"/wasi-*.txt "${OUT}"/leave.txt; do
               [ -e "${f}" ] || continue
               echo "<details><summary>$(basename "${f}")</summary>"
               echo

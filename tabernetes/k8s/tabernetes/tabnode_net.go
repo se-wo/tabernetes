@@ -684,10 +684,16 @@ func (s *serviceProxy) lookupFQDN(name string, depth int) (dnsAnswer, bool) {
 	case len(labels) == 4 && labels[3] == "svc":
 		// hostname.subdomain.ns.svc.cluster.local: pods with spec.hostname
 		// and spec.subdomain behind a headless service (StatefulSets).
+		// An endpoint without a hostname has its IP with dashes, the target
+		// of its SRV record (tabnode_dns_srv.go).
+		dashed, _ := dashedIP(labels[0])
 		objs, _ := s.slices.ByIndex(sliceIndex, labels[2]+"/"+labels[1])
 		for _, obj := range objs {
 			for _, ep := range obj.(*discoveryv1.EndpointSlice).Endpoints {
-				if deref(ep.Hostname) == labels[0] && len(ep.Addresses) > 0 {
+				if len(ep.Addresses) == 0 {
+					continue
+				}
+				if h := deref(ep.Hostname); h == labels[0] || (h == "" && dashed == ep.Addresses[0]) {
 					a.ips = append(a.ips, ep.Addresses[0])
 				}
 			}

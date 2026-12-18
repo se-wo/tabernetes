@@ -388,7 +388,10 @@ directly (`k8s/patch.go`), so its service and pod proxy work, too.
 `tabnode_coredns.go` is the CoreDNS of the tab: the built-in image
 `registry.k8s.io/coredns/coredns` logs like the real one, serves `/health`,
 `/ready` and `/metrics` as the Corefile asks, and answers DNS over UDP and
-TCP on port 53 of `kube-dns` from the same service proxy. An answer over UDP
+TCP on port 53 of `kube-dns` from the same service proxy: A records of
+Services and pods, PTR records, and SRV records of named ports
+(`nslookup -type=srv _http._tcp.web.default.svc.cluster.local`; for a
+headless Service one per ready endpoint). An answer over UDP
 of more than 512 bytes gets the TC bit without records, and the client asks
 again over TCP. `nslookup` (`-vc` for TCP) and `nc -u` in pods and in the
 terminal use the UDP table of the tab node. `nslookup` to the default server
@@ -928,6 +931,11 @@ WebAssembly pods and has no label: libcontainer has no `--no-pivot`.
 - `yq` runs jq expressions on YAML with gojq: the yq v4 commands and flags
   work, its own functions mostly do not (`strenv` and `env` do). `jq` and
   `yq` print keys sorted. `awk` cannot run commands (`system()`, pipes).
+- `nslookup` of the tab uses the search path of the pod for every name.
+  `nslookup` of busybox 1.37 on a Docker node uses it only for a name
+  without a dot: there `nslookup web.default` gives NXDOMAIN, and
+  `nslookup web.default.svc.cluster.local` or `wget web.default` work.
+  The parity table (`docs/docker-node-check.md`) lists this difference.
 - `ping` gets ICMP echo replies only on one tab node: from its pods, its node
   IP and `127.0.0.1`. To an IP of another node, it shows "ICMP between nodes
   is not available" ([ICMP echo](#icmp-echo)).
