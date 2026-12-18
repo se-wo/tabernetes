@@ -30,6 +30,10 @@ container, a built site and about 15 minutes. The workflow
   kubectl token.
 - The step `leave` stops the node with `docker stop`. The agent says bye, and
   the node must be gone within 30 seconds.
+- The step `parity` runs the parity table of #98 (`parity.sh`, objects in
+  `parity.yaml`): the same cases on the tab node, a node in a Web Worker
+  (`addnode` starts one if there is none) and the Docker node, see
+  [The parity table](#the-parity-table).
 - `manifests.yaml` has the test objects. All pods run on `node-1` and use
   busybox.
 - `wasi-*.sh` and `wasi-*.yaml` are the steps for WebAssembly components and
@@ -71,6 +75,51 @@ Settings of `check.sh`, as environment variables:
   kubectl `KUBECTL_VERSION` from `dl.k8s.io` into `$OUT/bin`.
 - `KUBECTL_PORT`: the host port of the step `kubectl` (default 6443). Another
   port also tests the flag `--server` of the agent.
+
+## The parity table
+
+A cluster with tab nodes, worker nodes and Docker nodes must behave like one
+cluster: the same manifest must give the same result on every node (#98).
+The Docker node runs the real dataplane (kube-proxy in iptables mode,
+CoreDNS), so it is the reference. `check.sh parity` creates the objects of
+`parity.yaml` once per node, in the namespace `parity-<node>`: two busybox
+`httpd` behind a ClusterIP, a NodePort and a headless Service, and a client
+pod, all on that node. Then it runs each case in the client pod and prints a
+table, `$OUT/parity.md`:
+
+| Case | Expected |
+| --- | --- |
+| `svc-ip`, `svc-name`, `svc-fqdn`: a ClusterIP Service by IP, short name and full name | a web pod answers |
+| `nodeport`: the NodePort on the IP of the client's own node | a web pod answers |
+| `headless`: A records of a headless Service | 2 pod IPs |
+| `endpoints`: 40 requests to a Service with 2 endpoints | both, in random order (not round robin) |
+| `dns-a`: A record of a Service | its ClusterIP |
+| `dns-srv`: SRV record of a named port | port 80 |
+| `dns-search`: the search path of `/etc/resolv.conf` | `<ns>.svc.cluster.local svc.cluster.local cluster.local` |
+| `dns-partial`: `wget web.<ns>` | a web pod answers |
+| `nslookup-dots`: busybox `nslookup web.<ns>` | NXDOMAIN |
+| `dns-nxdomain`: a name that does not exist | NXDOMAIN |
+
+A case passes when every node gives the expected result, or a known
+difference (`PARITY_KNOWN` in `parity.sh`, each with a line in the limits of
+`README.md`). It needs only `browser.mjs`: without a joined Docker node, the
+table has the columns `tab` and the worker node, and the DNS answers come from
+the CoreDNS of the tab. After `join` the CoreDNS pods move to the Docker node,
+so the workflow runs the table twice: after the join, and after `leave`.
+The step removes the worker node it started, because the next `join` would
+name the Docker node after it (`node-2`), and the other steps want `node-1`.
+
+```bash
+node docs/docker-node-check/browser.mjs &
+docs/docker-node-check/check.sh parity              # tab and worker
+docs/docker-node-check/check.sh join parity leave   # and node-1
+PARITY_NODES="tab node-1" docs/docker-node-check/check.sh parity
+```
+
+What the first run found and fixed: busybox `httpd` in the tab was Apache
+(`tabnode_images_bbhttpd.go`), the tab's DNS had no SRV records
+(`tabnode_dns_srv.go`), and endpoints rotated instead of being picked at
+random (#113). Known difference: `nslookup-dots`.
 
 ## Known limits
 

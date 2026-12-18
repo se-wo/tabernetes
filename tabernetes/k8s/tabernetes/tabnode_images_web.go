@@ -2243,6 +2243,9 @@ func (q *ngxReq) accessLog() {
 // apachectl. It reads Listen, DocumentRoot, DirectoryIndex and ServerTokens
 // of conf/httpd.conf.
 func httpdProg(ctx context.Context, hc interp.HandlerContext, args []string, _ interp.ExecHandlerFunc) error {
+	if imageIs(ctx, "busybox") {
+		return busyboxHttpd(ctx, hc, args)
+	}
 	version := getenv(hc, "HTTPD_VERSION")
 	if version == "" {
 		version = "2.4.65"
