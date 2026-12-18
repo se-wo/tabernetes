@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	v1 "k8s.io/api/core/v1"
@@ -172,10 +173,18 @@ func podCall(ctx context.Context, args []string) ([]string, error) {
 // ran, so the browser gets its event loop back. That is half of the thread
 // at most, less with a lower CPU limit (limits.cpu: 100m runs 10% of the
 // time).
+//
+// now, yield, sleep and span are for tests. When they are nil, the throttle
+// uses the clock, runtime.Gosched, a timer and shellSpan.
 type throttle struct {
 	streak time.Time // start of the current run without a pause
-	last   time.Time // the previous command
+	last   time.Time // the previous command, after its yield
 	share  float64
+
+	now   func() time.Time
+	yield func()
+	sleep func(context.Context, time.Duration) error
+	span  *cpuSpan
 }
 
 func newThrottle(res v1.ResourceRequirements) *throttle {
@@ -194,31 +203,85 @@ const (
 	idleGap = 2 * time.Millisecond
 )
 
+// cpuSpan is the end of the time already charged to a shell. The instance
+// has one thread, so two shells cannot run at the same time: a time charged
+// to one shell is not charged to another one. So the shells of an instance
+// (containers, exec, probes, hooks, subshells) get no more than the wall
+// time together. A worker node in a Web Worker is its own instance with its
+// own span.
+type cpuSpan struct {
+	mu    sync.Mutex
+	until time.Time
+}
+
+var shellSpan cpuSpan
+
+// charge returns the part of the time from from to to that no shell was
+// charged yet, and marks it as charged.
+func (s *cpuSpan) charge(from, to time.Time) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.until.After(from) {
+		from = s.until
+	}
+	if to.After(s.until) {
+		s.until = to
+	}
+	return max(to.Sub(from), 0)
+}
+
+func (t *throttle) clock() time.Time {
+	if t.now != nil {
+		return t.now()
+	}
+	return time.Now()
+}
+
 // tick runs before every command. It returns the CPU time the container
-// used since the previous command (tabnode_acct.go): the time in between
-// when the container kept the thread, commandCost after a pause.
+// used since the previous command (tabnode_acct.go): the time it kept the
+// thread, from the end of the previous yield to the start of this one, no
+// more than once for all shells (cpuSpan). A command after a pause costs
+// commandCost. A short block inside that time (a pipe write under 2ms)
+// still counts what others ran meanwhile; that is small.
 func (t *throttle) tick(ctx context.Context) (time.Duration, error) {
+	span := t.span
+	if span == nil {
+		span = &shellSpan
+	}
+	before := t.clock()
+	var busy time.Duration
+	if before.Sub(t.last) > idleGap {
+		busy = span.charge(before.Add(-commandCost), before)
+	} else {
+		busy = span.charge(t.last, before)
+	}
 	// wasm has no preemption: without this, a busy container keeps the
 	// thread for the whole slice and the apiserver waits.
-	runtime.Gosched()
-	now := time.Now()
-	busy := commandCost
-	if gap := now.Sub(t.last); gap > idleGap {
-		t.streak = now
+	if t.yield != nil {
+		t.yield()
 	} else {
-		busy = max(gap, commandCost)
+		runtime.Gosched()
+	}
+	now := t.clock()
+	// The pause looks at the gap with the yield: a long yield means the
+	// others ran already, so the container starts a new run.
+	if now.Sub(t.last) > idleGap {
+		t.streak = now
 	}
 	t.last = now
 	if now.Sub(t.streak) < slice {
 		return busy, nil
 	}
 	pause := max(time.Duration(float64(slice)*(1-t.share)/t.share), time.Millisecond)
-	select {
-	case <-ctx.Done():
-		return busy, ctx.Err()
-	case <-time.After(pause):
+	sleep := t.sleep
+	if sleep == nil {
+		sleep = sleepCtxErr
 	}
-	t.streak, t.last = time.Now(), time.Now()
+	if err := sleep(ctx, pause); err != nil {
+		return busy, err
+	}
+	t.streak = t.clock()
+	t.last = t.streak
 	return busy, nil
 }
 
