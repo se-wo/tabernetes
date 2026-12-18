@@ -44,7 +44,7 @@ How each status was checked:
 | --- | --- | --- | --- |
 | Define, build and modify container images | missing | There is no `docker`, `podman` or `buildah` in the terminal (`docker: command not found`). Containers on the tab node only look like their images; nothing of a real image runs. A candidate can write a Dockerfile in `vi`, but not build or run it. | page; docs: `README.md` "Limits"; roadmap "Later: Container images" |
 | Choose and use the right workload resource (Deployment, DaemonSet, CronJob, etc.) | works | Deployment, DaemonSet, StatefulSet, Job and CronJob all ran. A CronJob with `*/1 * * * *` started a Job on the minute; `kubectl create job --from=cronjob/cj` worked. Cosmetic: busybox `date` prints `UTC+0` instead of `UTC`. | page |
-| Understand multi-container Pod design patterns (e.g. sidecar, init and others) | works | An init container wrote a file to an emptyDir, a native sidecar (`restartPolicy: Always` in `initContainers`) appended to it while the main container ran; `kubectl logs -c` and `exec -c` reached each one. Containers get no signals, and `kubectl debug --target` shares no processes. | page; docs: `README.md` "Limits" |
+| Understand multi-container Pod design patterns (e.g. sidecar, init and others) | works with a difference | An init container wrote a file to an emptyDir, a native sidecar (`restartPolicy: Always` in `initContainers`) appended to it while the main container ran; `kubectl logs -c` and `exec -c` reached each one. Containers get no signals, and `kubectl debug --target` shares no processes. | page; docs: `README.md` "Limits" |
 | Utilize persistent and ephemeral volumes | works with a difference | A PVC bound through the default StorageClass `local-path`, a pod wrote to it; emptyDir, configMap, secret, projected, downwardAPI and hostPath volumes work. NFS and CSI volumes fail with an event. Data ends with a reload, and a node in a Web Worker has its own file system. | page; docs: `README.md` "Persistent volumes"; issues #20, #33 |
 
 ## Application Deployment (20 %)
@@ -61,8 +61,8 @@ How each status was checked:
 | Competency | Status | How it works or what differs | Evidence |
 | --- | --- | --- | --- |
 | Understand API depreciations | works | `kubectl api-versions` and `api-resources` list the served APIs. A manifest with `extensions/v1beta1` Deployment fails with "no matches for kind". `kubectl convert` is compiled in and converts it to `apps/v1`. `kubectl get endpoints` prints the v1.33+ deprecation warning, and the apiserver metric `apiserver_requested_deprecated_apis` counts it. | page; docs: `README.md` (`kubectl convert`) |
-| Implement probes and health checks | works with a difference | exec, httpGet and startup probes gave the same `Unhealthy` and `Killing` events and restarts as the kubelet. gRPC probes use the gRPC prober of the kubelet. Differences: the probe sends `User-Agent: kube-probe/tabernetes` (real: `kube-probe/1.37`), nginx logs the probe from `127.0.0.1`, and a refused probe reads `address 10.244.0.10:80: connect: Connection refused`. | page; code: `tabnode_probe.go`; issue #26 |
-| Use built-in CLI tools to monitor Kubernetes applications | works with a difference | `kubectl top nodes`, `top pods --containers`, `get events`, `describe` worked. metrics-server is the upstream manifest, so HorizontalPodAutoscalers work (not tried). The numbers are a model, and a busy shell loop shows far more CPU than it used. | page; docs: `README.md` (metrics table); issues #23, #34, #55, #62 (open) |
+| Implement probes and health checks | works with a difference | exec, httpGet and startup probes gave the same `Unhealthy` and `Killing` events and restarts as the kubelet. gRPC probes use the gRPC prober of the kubelet (code only, not tried). Differences: the probe sends `User-Agent: kube-probe/tabernetes` (real: `kube-probe/1.37`), nginx logs the probe from `127.0.0.1`, and a refused probe reads `address 10.244.0.10:80: connect: Connection refused`. | page (exec, httpGet, startup); code (gRPC): `tabnode_probe.go`; issue #26 |
+| Use built-in CLI tools to monitor Kubernetes applications | works with a difference | `kubectl top nodes`, `top pods --containers`, `get events`, `describe` worked. metrics-server is the upstream manifest, so HorizontalPodAutoscalers work (not tried). The numbers are a model, and a busy shell loop shows far more CPU than it used. | page (top, events, describe); docs (HPA): `README.md` (metrics table); issues #23, #34, #55, #62 (fix in PR #126) |
 | Utilize container logs | works | `kubectl logs` with `-c`, `--previous`, `--tail`, `-l ... --prefix` and `logs job/<name>` worked; the static control plane pods have their own logs. Cosmetic: requests from the terminal show `127.0.0.1` as the client in server logs (pod-to-pod requests show the pod IP). | page; docs: `README.md` "The tab node" |
 | Debugging in Kubernetes | works with a difference | `describe`, events (`FailedScheduling: Insufficient cpu`), `exec`, `kubectl debug -i --image=busybox` (ephemeral container) and `kubectl debug node/tab` (host files under `/host`) worked. Differences: `--target` shares no processes (`ps` shows only the debug shell); containers get no signals. `kubectl debug --copy-to=... -i` with a short command did not return within 120 s in one try; not analysed. | page; docs: `README.md` "Limits" |
 
@@ -71,7 +71,7 @@ How each status was checked:
 | Competency | Status | How it works or what differs | Evidence |
 | --- | --- | --- | --- |
 | Discover and use resources that extend Kubernetes (CRD, Operators) | works with a difference | A CRD with a schema, short names and validation worked: `kubectl explain`, `api-resources --api-group`, and a missing required field was refused. Operators: a real operator image does not run on the tab node, because other images only run their command in the shell; an operator needs a Docker node. Installing an operator was not tried. | page (CRD); docs: `README.md` "The tab node" (operators) |
-| Understand authentication, authorization and admission control | works with a difference | RBAC (Role, RoleBinding, `--as`), a ServiceAccount token, the CSR flow (`openssl req`, `certificate approve`, a kubeconfig context for the new user) and `kubectl auth whoami` worked. The apiserver runs `Node,RBAC` and its default admission plugins plus NodeRestriction; LimitRange and ResourceQuota admission refused pods. **Bug:** `kubectl auth can-i` that answers "no" ends the whole Go program: the tab dies and needs a reload (reproduced twice). Upstream `cani.go` calls `os.Exit(1)` there instead of `cmdutil.CheckErr`, so the hook in `kubectl.go` does not catch it. Admission webhooks and ValidatingAdmissionPolicy: not checked. | page; code: `main.go` (apiserver flags), `kubectl.go`, `staging/.../kubectl/pkg/cmd/auth/cani.go` |
+| Understand authentication, authorization and admission control | works with a difference | RBAC (Role, RoleBinding, `--as`), a ServiceAccount token, the CSR flow (`openssl req`, `certificate approve`, a kubeconfig context for the new user) and `kubectl auth whoami` worked. The apiserver runs `Node,RBAC` and its default admission plugins plus NodeRestriction; LimitRange and ResourceQuota admission refused pods. **Bug (#128):** `kubectl auth can-i` that answers "no" ends the whole Go program: the tab dies and needs a reload (reproduced twice). Upstream `cani.go` calls `os.Exit(1)` there instead of `cmdutil.CheckErr`, so the hook in `kubectl.go` does not catch it. Admission webhooks and ValidatingAdmissionPolicy: not checked. | page; code: `main.go` (apiserver flags), `kubectl.go`, `staging/.../kubectl/pkg/cmd/auth/cani.go` |
 | Understand requests, limits, quotas | works | A ResourceQuota counted and refused the third pod (`exceeded quota`); a LimitRange set default requests and limits and refused a limit above `max`. A memory limit ends a container with `OOMKilled`, exit code 137. | page; issue #22 |
 | Define resource requirements | works with a difference | Requests decide scheduling: a pod asking for 100 CPUs stayed `Pending` with `Insufficient cpu`. The node reports 4 CPUs and 16 GiB, but everything shares one browser thread, and CPU use is a model (`limits.cpu` works like the CFS quota). | page; docs: `README.md` (CPU, `limits.memory`); issue #62 (open) |
 | Understand ConfigMaps | works | `create cm --from-literal`, `--from-file`, `envFrom` and a configMap volume worked. A volume is written again every minute, so an edit reaches a running pod within about a minute. | page; docs: `README.md`; issue #28 |
@@ -84,19 +84,19 @@ How each status was checked:
 | Competency | Status | How it works or what differs | Evidence |
 | --- | --- | --- | --- |
 | Demonstrate basic understanding of NetworkPolicies | works with a difference | A default deny of ingress plus an allow for `role=cli` on port 80: the `cli` pod got the page, another pod timed out. On a Docker node a denied TCP connection from a pod to a tab pod looks open and then ends, not a timeout. | page; docs: `README.md` "NetworkPolicy", "Limits", `docs/networking-policy.md` |
-| Provide and troubleshoot access to applications via services | works with a difference | ClusterIP, NodePort (from the terminal and from a pod on the node IP), service DNS names and `nslookup`, `get endpoints` and selector changes worked. Differences: a `LoadBalancer` gets no external IP; NodePort and hostNetwork connections from a Docker node to tab pods time out; node ports 30080 and 30443 belong to the ingress-nginx controller, so `--node-port=30080` fails. | page; docs: `README.md`; issue #61 (open) |
+| Provide and troubleshoot access to applications via services | works with a difference | ClusterIP, NodePort (from the terminal and from a pod on the node IP), service DNS names and `nslookup`, `get endpoints` and selector changes worked. Differences: a `LoadBalancer` gets no external IP; NodePort and hostNetwork connections from a Docker node to tab pods time out; node ports 30080 and 30443 belong to the ingress-nginx controller, so `--node-port=30080` fails. | page; docs: `README.md`; issue #61 (fix in PR #125) |
 | Use Ingress rules to expose applications | works | The IngressClass `nginx` is the default. Host and path rules routed to the Service, through the controller's ClusterIP and node port 30080; an unknown host got the default backend's 404. The real controller image on a Docker node is not verified. | page; issues #29, #56 (open) |
 
 ## Summary
 
 | Domain | Weight | works | works with a difference | missing |
 | --- | --- | --- | --- | --- |
-| Application Design and Build | 20 % | 2 | 1 | 1 |
+| Application Design and Build | 20 % | 1 | 2 | 1 |
 | Application Deployment | 20 % | 3 | 1 | 0 |
 | Application Observability and Maintenance | 15 % | 2 | 3 | 0 |
 | Application Environment, Configuration and Security | 25 % | 4 | 4 | 0 |
 | Services and Networking | 20 % | 1 | 2 | 0 |
-| **All 24 competencies** | 100 % | **12** | **11** | **1** |
+| **All 24 competencies** | 100 % | **11** | **12** | **1** |
 
 Every competency got at least one check in the page. These parts were taken
 from the docs or the code only: operators, gRPC probes,
@@ -112,7 +112,7 @@ IPs, models of CPU) and are documented in `README.md`. One is serious: a
 
 For the roadmap item "Close coverage gaps" in **Next**, most important first:
 
-1. `kubectl auth can-i` with the answer "no" ends the tab. Catch the
+1. `kubectl auth can-i` with the answer "no" ends the tab (#128). Catch the
    `os.Exit(1)` of `cani.go` (an overlay, or an exit hook for in-process
    kubectl) and return exit code 1 to the shell.
 2. Building an image: at least a `docker` command that says what is missing

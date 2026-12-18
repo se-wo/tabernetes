@@ -38,6 +38,7 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
 | Fix CPU accounting of busy shell loops | T1 | #62, #63 | `kubectl top` of a busy loop ≤ 1000m and ≤ its limit; test of charged ≤ measured CPU |
 | Boot, step 1: client rate limit of kube-controller-manager | T2 | `docs/boot-time.md` (PR #114) | median time to prompt ≤ 15 s |
 | CKAD coverage map: each competency of the five domains (design and build 20 %, deployment 20 %, observability and maintenance 15 %, environment, configuration and security 25 %, services and networking 20 %) marked works / works with a difference / missing | T3 | "Limits" of `README.md` | table in [`docs/product/ckad-coverage.md`](ckad-coverage.md) |
+| Fix `kubectl auth can-i` with the answer "no", which ends the tab (#128) | T1 | coverage map | the shell gets `no` and exit code 1, the cluster keeps running |
 
 ## Next
 
@@ -47,7 +48,7 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
 | One decision layer for connections; reuse the endpoint rules of kube-proxy (`CategorizeEndpoints`) | T1 | #98 proposal 2 | only where the table shows drift |
 | Boot, step 2: cache the compiled Wasm, count the first `go.run` in the node CPU | T2 | `docs/boot-time.md` ranking | median ≤ 12 s; return visit faster than first visit |
 | Practice mode, MVP: `task` command lists tasks, sets up the start state, and `task check` verifies the result with kubectl queries; 3 tasks per CKAD domain | T3 | coverage map | experiment below passes |
-| Close coverage gaps that the map finds and the tab can close (to check first: kustomize with `kubectl apply -k`, ResourceQuota and LimitRange, CronJob timing, building an image) | T3 | coverage map | gaps closed or documented |
+| Close coverage gaps that the map finds and the tab can close (the list "Gaps the tab can close" in [ckad-coverage.md](ckad-coverage.md); kustomize, ResourceQuota, LimitRange and CronJob timing already work) | T3 | coverage map | gaps closed or documented |
 | Export and import of the cluster (all objects as YAML, the files of the terminal) | T4 | vision.md decision "State" | a reload after import gives the same objects |
 
 ## Later
