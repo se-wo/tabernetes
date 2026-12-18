@@ -500,19 +500,43 @@ func TestTaskCheckDone(t *testing.T) {
 	store := useMemStore(t)
 	t.Cleanup(func() { setCurrentTask(nil) })
 	tasks, _ := embeddedTasks()
-	var rbac *taskDef
+	setCurrentTask(embeddedTask(t, tasks, "config-rbac"))
+	f := &fakeKubectl{answer: rbacAnswer("Role/pod-reader/monitor", "no")}
+	f.install(t)
+	out, code := taskSh(t, "task check")
+	if code != 0 || !strings.Contains(out, "All 9 checks pass") || !store.load()["config-rbac"] ||
+		!strings.Contains(out, "issues/new?template=practice-feedback.md") {
+		t.Errorf("check: %d\n%s", code, out)
+	}
+}
+
+func embeddedTask(t *testing.T, tasks []*taskDef, id string) *taskDef {
+	t.Helper()
 	for _, task := range tasks {
-		if task.ID == "config-rbac" {
-			rbac = task
+		if task.ID == id {
+			return task
 		}
 	}
-	setCurrentTask(rbac)
-	// Answers as a solved config-rbac would give them.
-	f := &fakeKubectl{answer: func(args []string) (string, string, int) {
+	t.Fatalf("no task %s", id)
+	return nil
+}
+
+// rbacAnswer answers the checks of config-rbac as a cluster would where
+// the roleRef and subjects of RoleBinding pod-reader read binding, and where
+// "auth can-i get secrets" says secrets.
+func rbacAnswer(binding, secrets string) func(args []string) (string, string, int) {
+	return func(args []string) (string, string, int) {
 		s := strings.Join(args, " ")
 		switch {
 		case strings.Contains(s, "can-i delete"):
 			return "no\n", "", 1
+		case strings.Contains(s, "can-i get secrets"):
+			if secrets == "no" {
+				return "no\n", "", 1
+			}
+			return "yes\n", "", 0
+		case strings.Contains(s, "get rolebinding pod-reader"):
+			return binding, "", 0
 		case strings.Contains(s, "can-i"):
 			return "yes\n", "", 0
 		case strings.Contains(s, "get serviceaccount"):
@@ -521,11 +545,118 @@ func TestTaskCheckDone(t *testing.T) {
 			return "monitor", "", 0
 		}
 		return "", "", 0
-	}}
+	}
+}
+
+// Answers that are correct, or wrong, in a way the first checks of a task
+// did not tell apart.
+func TestTaskChecksAlternativeAnswers(t *testing.T) {
+	tasks, err := embeddedTasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// securityContext with an emptyDir on /tmp and drop [ALL, NET_RAW]: correct.
+	secure := func(touch, drop string) func(args []string) (string, string, int) {
+		return func(args []string) (string, string, int) {
+			s := strings.Join(args, " ")
+			switch {
+			case strings.Contains(s, "id -u"):
+				return "1000\n", "", 0
+			case strings.Contains(s, "id -g"):
+				return "3000\n", "", 0
+			case strings.Contains(s, "touch /x"):
+				return touch, "", 0
+			case strings.Contains(s, "readOnlyRootFilesystem"):
+				return "true", "", 0
+			case strings.Contains(s, "allowPrivilegeEscalation"):
+				return "false", "", 0
+			case strings.Contains(s, "capabilities.drop"):
+				return drop, "", 0
+			}
+			return "", "", 0
+		}
+	}
+	netpol := func(ports string) func(args []string) (string, string, int) {
+		return func(args []string) (string, string, int) {
+			s := strings.Join(args, " ")
+			switch {
+			case strings.Contains(s, "-o name"):
+				return "networkpolicy.networking.k8s.io/db-allow-backend", "", 0
+			case strings.Contains(s, "ports[*].port"):
+				return ports, "", 0
+			case strings.Contains(s, "exec backend"):
+				return "<h1>Welcome to nginx!</h1>", "", 0
+			case strings.Contains(s, "exec other"):
+				return "blocked\n", "", 0
+			}
+			return "", "", 0
+		}
+	}
+	for _, tc := range []struct {
+		name, id string
+		answer   func(args []string) (string, string, int)
+		failed   int
+		want     string
+	}{
+		{"rbac solution", "config-rbac", rbacAnswer("Role/pod-reader/monitor", "no"), 0, ""},
+		// ClusterRole view grants no secrets: only the roleRef check tells.
+		{"rbac with ClusterRole view", "config-rbac", rbacAnswer("ClusterRole/view/monitor", "no"), 1, "✗ RoleBinding pod-reader gives Role pod-reader to monitor"},
+		{"rbac with a Role on all resources", "config-rbac", rbacAnswer("Role/pod-reader/monitor", "yes"), 1, "✗ monitor may not get secrets"},
+		{"secure, emptyDir on /tmp", "config-security", secure("touch: /x: Read-only file system\n", "ALL NET_RAW"), 0, ""},
+		{"secure, writable root", "config-security", secure("touch: /x: Permission denied\n", "ALL"), 1, "✗ secure cannot write to its root file system"},
+		{"secure, drop NET_RAW only", "config-security", secure("touch: /x: Read-only file system\n", "NET_RAW"), 1, "✗ secure drops all capabilities"},
+		{"netpol, port 80", "svc-netpol", netpol("80"), 0, ""},
+		{"netpol, all ports", "svc-netpol", netpol(""), 1, "✗ db-allow-backend allows only port 80"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeKubectl{answer: tc.answer}
+			f.install(t)
+			var out bytes.Buffer
+			_, failed := checkTask(context.Background(), embeddedTask(t, tasks, tc.id), &out)
+			if failed != tc.failed || !strings.Contains(out.String(), tc.want) {
+				t.Errorf("failed %d, want %d (%q)\n%s", failed, tc.failed, tc.want, out.String())
+			}
+		})
+	}
+}
+
+// After Ctrl-C, start runs no further kubectl step, and check prints
+// nothing: the prompt is back already.
+func TestTaskCancel(t *testing.T) {
+	tasks, err := embeddedTasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := embeddedTask(t, tasks, "config-rbac")
+	ctx, cancel := context.WithCancel(context.Background())
+	f := &fakeKubectl{}
+	f.answer = func(args []string) (string, string, int) {
+		if args[0] == "get" && args[1] == "namespace" {
+			return "", `Error from server (NotFound): namespaces "x" not found`, 1
+		}
+		if args[0] == "apply" {
+			cancel() // Ctrl-C while the namespace is applied
+		}
+		return "", "", 0
+	}
 	f.install(t)
-	out, code := taskSh(t, "task check")
-	if code != 0 || !strings.Contains(out, "All 6 checks pass") || !store.load()["config-rbac"] || !strings.Contains(out, "issues/new") {
-		t.Errorf("check: %d\n%s", code, out)
+	var out bytes.Buffer
+	if err := startTask(ctx, task, &out); err != context.Canceled {
+		t.Errorf("start: %v", err)
+	}
+	if len(f.calls) != 2 {
+		t.Errorf("calls after the cancel: %q", f.calls)
+	}
+
+	out.Reset()
+	ctx, cancel = context.WithCancel(context.Background())
+	f.answer = func(args []string) (string, string, int) {
+		cancel() // Ctrl-C during the first check
+		return "", "", 1
+	}
+	passed, failed := checkTask(ctx, task, &out)
+	if passed != 0 || failed != len(task.Checks) || strings.ContainsAny(out.String(), "✓✗") {
+		t.Errorf("check after cancel: %d, %d\n%s", passed, failed, out.String())
 	}
 }
 

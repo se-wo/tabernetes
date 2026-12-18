@@ -21,15 +21,15 @@ checks:
 - name: the root file system of secure is read-only
   kubectl: [get, pod, secure, -o, "jsonpath={.spec.containers[0].securityContext.readOnlyRootFilesystem}"]
   equals: "true"
-- name: secure cannot write to /tmp
-  kubectl: [exec, secure, --, sh, -c, "touch /tmp/x 2>/dev/null && echo writable || echo read-only"]
-  equals: read-only
+- name: secure cannot write to its root file system
+  kubectl: [exec, secure, --, sh, -c, "touch /x 2>&1; true"]
+  contains: Read-only file system
 - name: secure does not allow privilege escalation
   kubectl: [get, pod, secure, -o, "jsonpath={.spec.containers[0].securityContext.allowPrivilegeEscalation}"]
   equals: "false"
 - name: secure drops all capabilities
   kubectl: [get, pod, secure, -o, "jsonpath={.spec.containers[0].securityContext.capabilities.drop[*]}"]
-  equals: ALL
+  matches: "(^| )ALL( |$)"
 solution: |
   kubectl -n task-secure apply -f - <<'EOF'
   apiVersion: v1

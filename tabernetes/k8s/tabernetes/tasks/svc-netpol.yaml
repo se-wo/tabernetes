@@ -67,6 +67,9 @@ checks:
 - name: NetworkPolicy db-allow-backend exists
   kubectl: [get, networkpolicy, db-allow-backend, -o, name]
   equals: networkpolicy.networking.k8s.io/db-allow-backend
+- name: db-allow-backend allows only port 80
+  kubectl: [get, networkpolicy, db-allow-backend, -o, "jsonpath={.spec.ingress[*].ports[*].port}"]
+  matches: "^80$"
 - name: backend reaches db
   kubectl: [exec, backend, --, wget, -qO-, -T, "3", http://db]
   contains: Welcome to nginx

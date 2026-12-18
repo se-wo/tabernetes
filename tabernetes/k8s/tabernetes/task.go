@@ -29,7 +29,7 @@ var taskFS embed.FS
 
 // taskFeedback is where a learner reports a task or a difference from a real
 // cluster: the experiment of the practice mode counts on it.
-const taskFeedback = "Feedback (a wrong check, something unlike a real cluster): https://github.com/se-wo/tabernetes/issues/new"
+const taskFeedback = "Feedback (a wrong check, something unlike a real cluster): https://github.com/se-wo/tabernetes/issues/new?template=practice-feedback.md"
 
 var embeddedTasks = sync.OnceValues(func() ([]*taskDef, error) { return loadTasks(taskFS, "tasks") })
 

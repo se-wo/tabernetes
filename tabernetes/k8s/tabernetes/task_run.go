@@ -96,8 +96,18 @@ func deleteTaskNamespace(ctx context.Context, t *taskDef, out io.Writer) (bool, 
 
 // startTask brings the task to its start state: a fresh namespace with the
 // task label, the files, the manifests and the setup steps.
+//
+// It checks ctx before each step: kubectl notices a cancel only on its next
+// write, so without the checks a step that starts after Ctrl-C would still
+// run and could race a second "task start".
 func startTask(ctx context.Context, t *taskDef, out io.Writer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if _, err := deleteTaskNamespace(ctx, t, out); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "Setting up task %s in namespace %s ...\n", t.ID, t.Namespace)
@@ -107,6 +117,9 @@ func startTask(ctx context.Context, t *taskDef, out io.Writer) error {
 		return fmt.Errorf("%w: kubectl apply namespace %s: %s", errTaskSetup, t.Namespace, strings.TrimSpace(errOut.String()))
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if len(t.Setup.Files) > 0 {
 		dir := filepath.Join(taskRoot, t.ID)
 		if _, err := os.Stat(dir); err == nil {
@@ -126,12 +139,18 @@ func startTask(ctx context.Context, t *taskDef, out io.Writer) error {
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if strings.TrimSpace(t.Setup.Manifests) != "" {
 		if _, stderr, code := kubectlIn(ctx, t.Namespace, []string{"apply", "-f", "-"}, strings.NewReader(t.Setup.Manifests)); code != 0 {
 			return fmt.Errorf("%w: kubectl apply: %s", errTaskSetup, strings.TrimSpace(stderr))
 		}
 	}
 	for _, step := range t.Setup.Kubectl {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if stdout, stderr, code := kubectlIn(ctx, t.Namespace, step, nil); code != 0 {
 			return fmt.Errorf("%w: kubectl %s: %s", errTaskSetup, strings.Join(step, " "), strings.TrimSpace(stderr+stdout))
 		}
@@ -174,6 +193,17 @@ func checkTask(ctx context.Context, t *taskDef, out io.Writer) (passed, failed i
 		case <-ctx.Done():
 		case <-time.After(taskPollInterval):
 		}
+	}
+	if ctx.Err() != nil {
+		// Ctrl-C: the prompt is back already, print nothing after it.
+		for _, r := range results {
+			if r.ok {
+				passed++
+			} else {
+				failed++
+			}
+		}
+		return passed, failed
 	}
 	for i, c := range t.Checks {
 		if results[i].ok {

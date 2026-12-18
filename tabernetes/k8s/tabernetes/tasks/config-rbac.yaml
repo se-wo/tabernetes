@@ -46,6 +46,12 @@ checks:
 - name: ServiceAccount monitor exists
   kubectl: [get, serviceaccount, monitor, -o, name]
   equals: serviceaccount/monitor
+- name: RoleBinding pod-reader gives Role pod-reader to monitor
+  kubectl: [get, rolebinding, pod-reader, -o, "jsonpath={.roleRef.kind}/{.roleRef.name}/{.subjects[*].name}"]
+  equals: Role/pod-reader/monitor
+- name: monitor may get pods
+  kubectl: [auth, can-i, get, pods, --as=system:serviceaccount:task-rbac:monitor]
+  equals: "yes"
 - name: monitor may list pods
   kubectl: [auth, can-i, list, pods, --as=system:serviceaccount:task-rbac:monitor]
   equals: "yes"
@@ -54,6 +60,10 @@ checks:
   equals: "yes"
 - name: monitor may not delete pods
   kubectl: [auth, can-i, delete, pods, --as=system:serviceaccount:task-rbac:monitor]
+  equals: "no"
+  fails: true
+- name: monitor may not get secrets
+  kubectl: [auth, can-i, get, secrets, --as=system:serviceaccount:task-rbac:monitor]
   equals: "no"
   fails: true
 - name: Deployment monitor runs as ServiceAccount monitor
