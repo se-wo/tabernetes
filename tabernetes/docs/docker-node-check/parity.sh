@@ -160,6 +160,9 @@ parity_addresses() {
 # PARITY_T: the wget timeout of parity_req, in seconds. 3 s is enough to
 # tell a drop (timeout) from a reject (refused).
 PARITY_T=3
+# PARITY_BARRIER_T: the wget timeout of parity_barrier, in seconds. Shorter:
+# the barrier only waits, it does not tell outcomes apart.
+PARITY_BARRIER_T=2
 
 # parity_req '<url>' [count]: the shell command line for parity_exec that
 # requests the URL count times (default 1), one connection each, and prints
@@ -208,10 +211,17 @@ parity_outcomes() {
 	done <<<"$1"
 }
 
-# parity_mix <outcomes...>: "answers and refused", "answers only" or
-# "refused only"; "<n> of <N>: <outcome>" when other outcomes are there.
+# parity_mix <count> <outcomes...>: "answers and refused", "answers only"
+# or "refused only"; "<n> of <N>: <outcome>" when other outcomes are there,
+# and "<got> of <count> requests" when outcomes are missing (a lost rc= line,
+# an exec that ended early).
 parity_mix() {
-	local o web=0 ref=0 other=0 first=""
+	local o web=0 ref=0 other=0 first="" n=$1
+	shift
+	if [ $# != "$n" ]; then
+		echo "$# of $n requests"
+		return
+	fi
 	for o in "$@"; do
 		case "$o" in
 		web-*) web=$((web + 1)) ;;
@@ -238,6 +248,7 @@ parity_mix() {
 # barrier is the data plane itself (kube-proxy rules, the proxy of the tab),
 # not the EndpointSlice: both lag behind it. It does not decide a case: the
 # case measures afterwards with requests of its own. The log has the times.
+# PARITY_POD picks another pod of the node than client.
 parity_barrier() {
 	local node=$1 cmd="" cond
 	shift
@@ -249,10 +260,10 @@ parity_barrier() {
 		*) cond='[ $a$b = 11 ]' ;;
 		esac
 		# shellcheck disable=SC2016 # for the shell in the pod
-		cmd+='s=$(date +%s); a=0; b=0; while [ $(($(date +%s) - s)) -lt 20 ]; do o=$(wget -qO- -T 2 '"$1"' 2>&1); case "$o" in web-*) a=1 ;; *refused*) b=1 ;; esac; '"$cond"' && break; done; echo "barrier '"$1 $2"': answer=$a refused=$b after $(($(date +%s) - s)) s"; '
+		cmd+='s=$(date +%s); a=0; b=0; while [ $(($(date +%s) - s)) -lt 20 ]; do o=$(wget -qO- -T '"$PARITY_BARRIER_T"' '"$1"' 2>&1); case "$o" in web-*) a=1 ;; *refused*) b=1 ;; esac; '"$cond"' && break; done; echo "barrier '"$1 $2"': answer=$a refused=$b after $(($(date +%s) - s)) s"; '
 		shift 2
 	done
-	parity_exec "$node" "$cmd"
+	parity_exec "$node" "$cmd" "${PARITY_POD:-client}"
 }
 
 # parity_set_base <node>: runs the cases of the set base on the node and adds
@@ -358,7 +369,7 @@ parity_cross_run() {
 # and parity-<set>.yaml of each set) and waits until every pod is Ready.
 # Only a Docker node gets the part after "Docker node only" of each file.
 parity_setup() {
-	local node=$1 s y f="" out end=$((SECONDS + 180))
+	local node=$1 s y f="" out end
 	shift
 	for s in "" "$@"; do
 		y="$here/parity${s:+-$s}.yaml"
@@ -379,6 +390,7 @@ EOF"
 		wait_for "kubectl get pods -n parity-$node --no-headers" '^hostclient +1/1 +Running' 180 || return 1
 	fi
 	# Every pod of the sets: Running, all containers ready.
+	end=$((SECONDS + 180))
 	while ((SECONDS < end)); do
 		out="$(tab run "kubectl get pods -n parity-$node --no-headers" 2>&1 | tr -d '\r')"
 		if grep -q . <<<"$out" && awk '{ split($2, r, "/"); if (r[1] != r[2] || $3 != "Running") bad = 1 } END { exit bad }' <<<"$out"; then
@@ -390,7 +402,7 @@ EOF"
 	((SECONDS < end)) || return 1
 	# The cases headless and endpoints count the pods with app=web: a set
 	# must not add one.
-	out="$(tab run "kubectl get pods -n parity-$node -l app=web --no-headers" 2>&1 | tr -d '\r' | grep -c .)"
+	out="$(tab run "kubectl get pods -n parity-$node -l app=web --no-headers" 2>/dev/null | tr -d '\r' | grep -c .)"
 	if [ "$out" != 2 ]; then
 		echo "parity-$node has $out pods with app=web, not 2" >>"$OUT/$step.txt"
 		return 1
@@ -421,14 +433,15 @@ parity_cleanup() {
 }
 
 step_parity() {
-	local nodes=() node c name what want got cell cells kind ok all line started="" cross=() hastab=0 sets=() s cases=() ref
-	ref="${PARITY_SETS:-${PARITY_ALL_SETS[*]}}"
-	for s in ${ref//,/ }; do
+	local nodes=() node c name what want got cell cells kind ok all line started="" cross=() hastab=0 sets=() list=() s cases=() ref
+	IFS=', ' read -ra list <<<"${PARITY_SETS:-${PARITY_ALL_SETS[*]}}"
+	for s in "${list[@]}"; do
 		if [[ " ${PARITY_ALL_SETS[*]} " != *" $s "* ]]; then
 			result FAIL "unknown set $s in PARITY_SETS (sets: ${PARITY_ALL_SETS[*]})"
 			return 1
 		fi
-		sets+=("$s")
+		# Each set once, also for PARITY_SETS=base,base.
+		[[ " ${sets[*]} " == *" $s "* ]] || sets+=("$s")
 	done
 	for s in "${sets[@]}"; do
 		ref="PARITY_CASES_${s}[@]"
@@ -530,9 +543,15 @@ step_parity() {
 PARITY_ALL_SETS=(base)
 for parity_f in "$here"/parity-*.sh; do
 	[ -e "$parity_f" ] || continue
+	parity_s=${parity_f##*/parity-}
+	parity_s=${parity_s%.sh}
+	# The set name is part of variable and function names.
+	if [[ ! $parity_s =~ ^[a-z0-9_]+$ ]]; then
+		echo "parity.sh: ignored $parity_f: a set name has only a-z, 0-9 and _" >&2
+		continue
+	fi
 	# shellcheck source=/dev/null
 	. "$parity_f"
-	parity_f=${parity_f##*/parity-}
-	PARITY_ALL_SETS+=("${parity_f%.sh}")
+	PARITY_ALL_SETS+=("$parity_s")
 done
-unset parity_f
+unset parity_f parity_s

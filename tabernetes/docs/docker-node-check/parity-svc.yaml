@@ -62,6 +62,8 @@ spec:
     - name: web
       image: busybox
       imagePullPolicy: IfNotPresent
+      # $HOSTNAME is expanded by the shell of the pod, not by the sed of
+      # parity_setup, which replaces only NODE and NS.
       command: [sh, -c, "mkdir -p /www && echo $HOSTNAME > /www/index.html && exec httpd -f -p 8080 -h /www"]
       ports:
         - {name: http, containerPort: 8080}
@@ -91,3 +93,24 @@ spec:
         exec:
           command: ["true"]
         periodSeconds: 2
+---
+# hostclient-svc: in the network namespace of the node (hostNetwork), on
+# every node, for host-dead-endpoint. On tab and the worker node its
+# connections to a ClusterIP take the host path (the proxy listener of the
+# node), not the path of a pod. It listens on no port, so it cannot collide
+# with hostclient of parity.yaml or anything else on the node.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hostclient-svc
+  namespace: NS
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  hostNetwork: true
+  dnsPolicy: ClusterFirstWithHostNet
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: hostclient-svc
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      command: [sleep, "86400"]

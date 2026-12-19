@@ -174,19 +174,27 @@ ClusterIP. Each case sends its requests in one `kubectl exec`.
 | `affinity-np`: the same through its NodePort on the client's node IP | one endpoint, 20/20 (kube-proxy applies the affinity for NodePorts too) |
 | `svc-noep`: a Service whose selector matches no pod | `refused` (kube-proxy rejects; it does not drop) |
 | `dead-endpoint`: 20 requests to a Service with two ready endpoints, one of which does not listen | answers and refused (kube-proxy does not try the other endpoint) |
+| `host-dead-endpoint`: the same from `hostclient-svc`, a `hostNetwork` pod, to the ClusterIP of the Service | answers and refused; known difference on `tab` and the worker node: answers only (#133) |
 
 Without affinity, 20 requests reach one endpoint with a chance of 2⁻¹⁹; all
 20 requests of `dead-endpoint` land on one side with the same chance. The
-terminal of the tab (not a pod) does try the next endpoint; that path is
-not in the table.
+set gives every node `hostclient-svc`, a `hostNetwork` pod that listens on
+no port. On `tab` and the worker node its connections take the host path,
+like the terminal of the tab: there the proxy of the tab tries the next
+endpoint, so `host-dead-endpoint` shows the known difference "answers only"
+until [#133](https://github.com/se-wo/tabernetes/issues/133). The pod path
+(`dead-endpoint`) does not retry.
 
-The workflow runs all sets after the join, and only `base` after the leave,
-because the leave changes only the DNS answers.
+The workflow names the sets of each parity step in `PARITY_SETS`: `base,svc`
+after the join, and only `base` after the leave, because the leave changes
+only the DNS answers. A new set therefore runs in CI only when a step names
+it, so a set that needs another step first (for example the NetworkPolicy
+engine of `netpol`) gets a parity step of its own after that step.
 
 What the first run found and fixed: busybox `httpd` in the tab was Apache
 (`tabnode_images_bbhttpd.go`), the tab's DNS had no SRV records
 (`tabnode_dns_srv.go`), and endpoints rotated instead of being picked at
-random (#113). Known difference: `nslookup-dots`.
+random (#113). Known differences: `nslookup-dots`, `host-dead-endpoint`.
 
 ## Known limits
 

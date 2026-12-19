@@ -156,9 +156,13 @@ jobs:
           ! grep -q '^FAIL' "${OUT}/summary.txt"
 
       # The parity table of #98 (docs/docker-node-check/parity.sh) on tab, a
-      # worker node and node-1, with the real CoreDNS on node-1.
+      # worker node and node-1, with the real CoreDNS on node-1. The sets are
+      # named, not the default (all): a new set that needs a later step
+      # (NetworkPolicy, wasi-images) gets a parity step of its own there.
       - name: Parity, all nodes
         working-directory: tabernetes
+        env:
+          PARITY_SETS: base,svc
         run: |
           docs/docker-node-check/check.sh parity
           cp "${OUT}/parity.md" "${OUT}/parity-all.md"
