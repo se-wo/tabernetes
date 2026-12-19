@@ -25,7 +25,15 @@ var proxyClient = &http.Client{
 	Transport: &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if host, _, _ := net.SplitHostPort(addr); host == "localhost" {
+			if host, port, _ := net.SplitHostPort(addr); host == "localhost" {
+				// A node port on localhost: one endpoint, picked at the
+				// dial, as dialCluster does (#133); else kubectl
+				// port-forward.
+				if theTabNode != nil && theTabNode.net != nil {
+					if c, ok, err := theTabNode.net.dialService(ctx, net.JoinHostPort("127.0.0.1", port), nil); ok {
+						return c, err
+					}
+				}
 				return dialLocal(ctx, network, addr)
 			}
 			return dialCluster(ctx, network, addr)
