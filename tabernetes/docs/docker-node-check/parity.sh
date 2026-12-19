@@ -39,7 +39,9 @@
 # not touch this file: parity-<set>.sh with the array PARITY_CASES_<set> and
 # the function parity_set_<set> <node> (see parity-svc.sh), and
 # parity-<set>.yaml with its objects. Its PARITY_KNOWN entries go into
-# parity-<set>.sh too.
+# parity-<set>.sh too. Besides NODE and NS, a parity-<set>.yaml can use AWAY:
+# the next node in the list, round robin (the last one gets the first), for
+# objects of the namespace that run on another node (set tp).
 #
 # The objects are in parity.yaml (and parity-<set>.yaml for each set that
 # runs), once for each node, in the namespace parity-<node>: two busybox httpd
@@ -99,6 +101,19 @@ parity_kind() {
 	tab-worker-*) echo worker ;;
 	*) echo docker ;;
 	esac
+}
+
+# parity_away <node>: the node after it in PARITY_NODE_LIST (step_parity
+# sets it), round robin; the node itself when it is the only one.
+parity_away() {
+	local i n=${#PARITY_NODE_LIST[@]}
+	for ((i = 0; i < n; i++)); do
+		if [ "${PARITY_NODE_LIST[i]}" = "$1" ]; then
+			echo "${PARITY_NODE_LIST[(i + 1) % n]}"
+			return
+		fi
+	done
+	echo "$1"
 }
 
 # parity_exec <node> '<shell command line>' [pod]: runs it in the pod of the
@@ -377,7 +392,7 @@ parity_setup() {
 	for s in "" "$@"; do
 		y="$here/parity${s:+-$s}.yaml"
 		[ "$s" != base ] && [ -e "$y" ] || continue
-		y="$(sed "s/\bNODE\b/$node/g;s/\bNS\b/parity-$node/g" "$y")"
+		y="$(sed "s/\bNODE\b/$node/g;s/\bNS\b/parity-$node/g;s/\bAWAY\b/$(parity_away "$node")/g" "$y")"
 		if [ "$(parity_kind "$node")" != docker ]; then
 			y="$(sed '/^# ---- Docker node only/,$d' <<<"$y")"
 		fi
@@ -476,6 +491,7 @@ step_parity() {
 			return 1
 		fi
 	done
+	PARITY_NODE_LIST=("${nodes[@]}")
 	for node in "${nodes[@]}"; do
 		if ! parity_setup "$node" "${sets[@]}"; then
 			k get pods -n "parity-$node" -o wide

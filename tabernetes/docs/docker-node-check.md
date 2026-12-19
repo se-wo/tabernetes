@@ -210,8 +210,49 @@ pods with a chance of 2⁻¹⁹, a false FAIL. In the first runs, each
 EndpointSlice state took at most 2 s, and the data plane followed in at most
 1 s, on every node.
 
+The set `tp` (`parity-tp.sh`, `parity-tp.yaml`): traffic policies. In the
+namespace of each node, the pod `web-away` (label `tp=yes`, not `app=web`)
+runs on the next node in the list, round robin: the placeholder `AWAY` of
+`parity_setup`. So every column has the same layout. The two `web` pods
+carry `tp=yes` too. With one node, every case is `n/a`. The set gives every
+node `hostclient-tp`, a `hostNetwork` pod that listens on no port.
+
+| Case | Expected |
+| --- | --- |
+| `itp-local`: 20 requests to `itp` (`internalTrafficPolicy: Local`, the two `web` pods and `web-away`) | local only, 20/20 |
+| `itp-none`: `itp-away` (`internalTrafficPolicy: Local`, `web-away` only) | `timeout` (kube-proxy drops: "has no local endpoints"; it rejects only a Service without any endpoint) |
+| `host-itp-none`: the same from `hostclient-tp` to the ClusterIP | `timeout` (on `tab` and the worker node the host path, like the terminal) |
+| `etp-pod`: `<node IP>:<NodePort>` of `etp-away` (`externalTrafficPolicy: Local`, `web-away` only) | a web pod answers (kube-proxy gives pod traffic the Cluster policy) |
+| `host-etp-lo`: `hostclient-tp` to `127.0.0.1:<the same NodePort>` | a web pod answers (traffic of the node itself, `src-type LOCAL`, gets the Cluster policy too) |
+| `ext-etp-remote`: the Docker host to `<container IP>:<the same NodePort>` | `timeout` (traffic from outside the cluster, no local endpoint); Docker node only; never runs in CI (`n/a`) |
+| `ext-etp-local`: the Docker host to `<container IP>:<NodePort of etp-here>` (`externalTrafficPolicy: Local`, the `web` pods) | a web pod answers; Docker node only; never runs in CI (`n/a`) |
+
+The two `ext-` rows have the guard of `ext-nodeport`: they are `n/a` when
+the Docker host does not reach the node's own NodePort. That is the case
+for the agent without `CAP_SYS_ADMIN`, so with the flags of `join` that CI
+uses the two rows are always `n/a`: CI neither confirms nor refutes them.
+The Docker host is the only client outside the cluster that the check has;
+the runner already is that client, so there is no other way to test them
+in CI. They run locally with `NODE_FLAGS="--privileged ..."`. In such a run
+(2026-12-19, `PARITY_SETS=base,svc,term,tp`), the guard passed, and
+`ext-etp-remote` timed out (`curl: (28) Connection timed out after 3002
+milliseconds`) while `ext-etp-local` got a web pod: kube-proxy of the node
+counts the Docker host as outside the cluster. The tab and
+the worker node have no client outside the cluster: every pod is in the
+ClusterCIDR, the rest is the host of the node, and no Docker host reaches
+their node IP. So `externalTrafficPolicy` cannot make a difference there;
+the limits of `README.md` say so. Before the set, the tab refused
+`itp-none` and `host-itp-none` at once; now it drops them, as kube-proxy
+does, on the pod path, the host path and for UDP. Before the requests, the
+set waits for the data plane: answers from `itp` and `etp-away` (pod and
+host), `web-away` ready in the EndpointSlice of `itp-away`, and `itp-away`
+no longer refused. `itp-local` also checks that the
+EndpointSlice of `itp` lists 3 ready endpoints; without `web-away` it
+would pass without testing anything. A false pass of `itp-local` without
+Local has a chance of (2/3)²⁰, about 0.03 %.
+
 The workflow names the sets of each parity step in `PARITY_SETS`:
-`base,svc,term` after the join, and only `base` after the leave, because the
+`base,svc,term,tp` after the join, and only `base` after the leave, because the
 leave changes only the DNS answers. A new set therefore runs in CI only
 when a step names it, so a set that needs another step first (for example
 the NetworkPolicy engine of `netpol`) gets a parity step of its own after
