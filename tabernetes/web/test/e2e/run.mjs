@@ -12,6 +12,9 @@
 // Env: SITE_DIR (default .build/site), SITE_PORT (default 8080), CDP_PORT
 // (default 9222), E2E_OUT (default .build/e2e): the console of the page,
 // the log of the control plane and the terminal after the tests.
+// E2E_SHARD=i/n (1 <= i <= n): run only shard i of n of the test files. The
+// shards have about the same duration (WEIGHTS); CI runs each shard with a
+// page of its own.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
@@ -25,6 +28,17 @@ const sitePort = Number(process.env.SITE_PORT || 8080);
 const cdpPort = process.env.CDP_PORT || "9222";
 const out = path.resolve(process.env.E2E_OUT || path.join(root, ".build/e2e"));
 fs.mkdirSync(out, { recursive: true });
+
+// WEIGHTS are the seconds of each test file in CI (the job End-to-end,
+// December 2026), for E2E_SHARD. A file that is not here counts 60 s.
+const WEIGHTS = {
+  "wasi-memory.test.mjs": 335, "wasi-proxy.test.mjs": 140, "wasi-udp-nodes.test.mjs": 85,
+  "wasi-udp.test.mjs": 85, "wasi-sockets.test.mjs": 70, "wasi-udp-flows.test.mjs": 50,
+  "wasi-worlds.test.mjs": 40, "wasi-command.test.mjs": 36, "wasi-files.test.mjs": 31,
+  "transpile.test.mjs": 30, "icmp.test.mjs": 30, "wasi-acct.test.mjs": 30,
+  "wasi-proxy-cr.test.mjs": 23, "kubectl-exec.test.mjs": 10, "pod-jobs.test.mjs": 8,
+  "wasi-hello.test.mjs": 7,
+};
 
 const cdpUp = () => fetch(`http://127.0.0.1:${cdpPort}/json/version`).then((r) => r.ok, () => false);
 
@@ -68,7 +82,10 @@ if (await cdpUp()) {
 // at a time.
 const args = process.argv.slice(2);
 if (!args.some((a) => a.endsWith(".mjs"))) {
-  args.push(...fs.readdirSync(here).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => path.join(here, f)));
+  let files = fs.readdirSync(here).filter((f) => f.endsWith(".test.mjs")).sort();
+  if (process.env.E2E_SHARD) files = shard(files, process.env.E2E_SHARD);
+  console.log(`test files: ${files.join(" ")}`);
+  args.push(...files.map((f) => path.join(here, f)));
 }
 const tests = spawn(process.execPath, ["--test", "--test-concurrency=1", ...args], {
   env: { ...process.env, CDP_PORT: cdpPort },
@@ -90,6 +107,24 @@ for (const [file, cmd] of [["control-plane.log", ["logs", "100000"]], ["terminal
 console.log(`logs of the page in ${out}`);
 stop();
 process.exit(rc);
+
+// shard gives the test files of shard "i/n": the files go one after the
+// other, the longest first, to the shard with the least seconds so far.
+function shard(files, spec) {
+  const [i, n] = spec.split("/").map(Number);
+  if (!(n >= 1 && i >= 1 && i <= n)) {
+    console.error(`E2E_SHARD=${spec}: want i/n with 1 <= i <= n`);
+    process.exit(2);
+  }
+  const shards = Array.from({ length: n }, () => ({ s: 0, files: [] }));
+  const w = (f) => WEIGHTS[f] ?? 60;
+  for (const f of [...files].sort((a, b) => w(b) - w(a) || a.localeCompare(b))) {
+    const min = shards.reduce((m, x) => (x.s < m.s ? x : m));
+    min.s += w(f);
+    min.files.push(f);
+  }
+  return shards[i - 1].files.sort();
+}
 
 // serve serves dir on 127.0.0.1:port, like python3 -m http.server.
 function serve(dir, port) {
