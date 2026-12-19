@@ -176,14 +176,19 @@ jobs:
         run: mise run test-web
 
   # The page in headless Chromium, on the tab node and on a node worker
-  # (tabernetes/web/test/README.md).
+  # (tabernetes/web/test/README.md). Three shards of the test files, each
+  # with a page of its own (E2E_SHARD in run.mjs).
   e2e:
-    name: End-to-end
+    name: End-to-end (${{ matrix.shard }}/3)
     needs: build
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -222,6 +227,7 @@ jobs:
         working-directory: tabernetes
         env:
           E2E_OUT: ${{ runner.temp }}/e2e
+          E2E_SHARD: ${{ matrix.shard }}/3
         run: node web/test/e2e/run.mjs
 
       - name: Logs

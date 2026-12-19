@@ -1,33 +1,15 @@
 // devtools.mjs: JavaScript on the Go thread of a node, for the end-to-end
 // tests that must look into wasi.js (see README.md). It connects to the
 // DevTools port of browser.mjs.
-import { createRequire } from "node:module";
+import { tabPage as page } from "./harness.mjs";
 
-// require() also finds a global install through NODE_PATH; import does not.
-const { chromium } = createRequire(import.meta.url)("playwright");
-
-let browserPromise = null, pagePromise = null;
-
-// closeDevtools closes the connections of this module. A test file calls it
-// in an after hook; the browser continues to run.
+// closeDevtools closes the DevTools session of this module. A test file calls
+// it in an after hook; the browser continues to run. harness.mjs closes the
+// connection of the page.
 export async function closeDevtools() {
-  const s = sessionPromise, b = browserPromise;
-  sessionPromise = browserPromise = pagePromise = null;
+  const s = sessionPromise;
+  sessionPromise = null;
   if (s) (await s).close();
-  if (b) await (await b).close();
-}
-
-// page gives the page of the terminal, over the DevTools port of browser.mjs.
-function page() {
-  pagePromise ??= (async () => {
-    browserPromise = chromium.connectOverCDP(`http://127.0.0.1:${process.env.CDP_PORT || "9222"}`);
-    const browser = await browserPromise;
-    for (const p of browser.contexts().flatMap((c) => c.pages())) {
-      if (await p.evaluate(() => !!globalThis.tabernetesTerminal).catch(() => false)) return p;
-    }
-    throw new Error("no page with a ready terminal");
-  })();
-  return pagePromise;
 }
 
 // evalOn runs fn(arg) on the Go thread of a node and resolves with its
