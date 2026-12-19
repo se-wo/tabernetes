@@ -254,9 +254,10 @@ connections through the podlink.
 name that does not resolve fails after about 4 s (four names of the search
 path), not 40 s. A `wget` that prints `bad address` is its own outcome, also
 when it took seconds. The tab and its worker nodes resolve names in the
-process, past an egress policy, so only the connection is denied:
-`np-egress-deny` gives `timeout` there, a known difference
-([#137](https://github.com/se-wo/tabernetes/issues/137)).
+process, but first ask the policy about the query to kube-dns (53/UDP to
+its ClusterIP, after the Service translation), and a denied query waits the
+timeouts of `/etc/resolv.conf` too, so `np-egress-deny` gives `bad address`
+there as well.
 
 Each policy waits for the data plane: requests every second, at most 20 s,
 until the connection that the policy changes shows its new outcome (a

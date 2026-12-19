@@ -1091,6 +1091,9 @@ func wget(ctx context.Context, hc interp.HandlerContext, args []string, _ interp
 	if toFile && out != "-" && len(urls) > 1 {
 		return fail(hc, 2, "wget: -O with several urls is not supported")
 	}
+	// busybox resolves the name before its alarm of -T: the name lookup
+	// waits the timeouts of resolv.conf, not -T.
+	lookupCtx := ctx
 	if t := o["T"]; t != "" {
 		secs, err := strconv.ParseFloat(t, 64)
 		if err != nil {
@@ -1113,6 +1116,9 @@ func wget(ctx context.Context, hc interp.HandlerContext, args []string, _ interp
 		}
 		if has(o, "s") {
 			name = ""
+		}
+		if dnsBlocked(lookupCtx, u.Hostname()) {
+			return fail(hc, 4, "wget: bad address '%s'", u.Host)
 		}
 		if err := download(ctx, hc, u.String(), name, has(o, "q"), headers...); err != nil {
 			return err
@@ -1615,7 +1621,7 @@ func (c *curlArgs) do(ctx context.Context, hc interp.HandlerContext, tr cmdTrans
 	if a, ok := tr.resolved(req.URL); ok {
 		host = a
 	}
-	if noSuchHost(ctx, host) {
+	if dnsBlocked(ctx, host) || noSuchHost(ctx, host) {
 		return c.errorf(hc, 6, "Could not resolve host: %s", host)
 	}
 	cluster := httpClientFor(ctx, host) != http.DefaultClient

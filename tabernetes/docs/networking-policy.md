@@ -173,6 +173,21 @@ The UDP table of a tab node (`tabnode_udp.go`, `tabnode_flows.go`,
 Between nodes, the source node and the destination node each examine their
 part (see "The udp channel").
 
+### Name lookups on the tab nodes
+
+`nslookup` sends its queries over the UDP table, so the policy applies as
+above. The other tools of a pod (`wget`, `curl`, `nc`, `telnet`, `ping`, the
+name lookups of WebAssembly pods) resolve in the process, from the service
+proxy. Before such a lookup, `dnsBlocked` (`tabnode_resolver.go`) asks
+`udpPolicy` about the first query of the resolver: from the pod IP to the
+ClusterIP of kube-dns on 53/UDP, after the Service translation to one
+endpoint (#137). A denied query makes the lookup fail after the time that
+glibc waits with the `timeout` and `attempts` options of the pod's
+`/etc/resolv.conf` (from `dnsConfig`, as the kubelet writes it): busybox
+`wget` then prints `bad address`. An IP or a name of `/etc/hosts` needs no
+query. As for `nslookup`, a node without a ready kube-dns endpoint for
+53/UDP, the terminal and hostNetwork pods are not examined.
+
 ### ICMP on the tab nodes
 
 `ping` (`docs/wasi-sockets.md`, section 7.9) asks the engine for each echo

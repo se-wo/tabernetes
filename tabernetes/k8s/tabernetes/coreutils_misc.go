@@ -671,10 +671,14 @@ func duCmd(ctx context.Context, hc interp.HandlerContext, args []string, _ inter
 // ---- network: nc, telnet, ping ----
 
 // resolveName finds the IP of a host the way a pod does: IP literals,
-// localhost, the cluster DNS with the search path of the pod.
+// localhost, the cluster DNS with the search path of the pod. An egress
+// policy that drops the queries to kube-dns makes it fail (dnsBlocked).
 func resolveName(ctx context.Context, host string) (string, bool) {
 	if net.ParseIP(host) != nil {
 		return host, true
+	}
+	if dnsBlocked(ctx, host) {
+		return "", false
 	}
 	if host != "localhost" {
 		if a, ok := dnsLookup(ctx, host); ok && len(a.ips) > 0 {
