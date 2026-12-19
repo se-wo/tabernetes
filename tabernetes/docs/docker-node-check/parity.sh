@@ -383,9 +383,10 @@ parity_setup() {
 		fi
 		f+="$y"$'\n'
 	done
-	# Pods of an interrupted run may wait in a preStop hook (set term):
-	# delete them with a short grace period before the namespace.
-	run tab run "kubectl -n parity-$node delete pod --all --grace-period=1 --ignore-not-found --wait=false"
+	# Pods of an earlier or interrupted run may still wait in a preStop hook
+	# or their grace period (set term): delete them at once, so the namespace
+	# goes away within the timeout of one tab command.
+	run tab run "kubectl -n parity-$node delete pod --all --grace-period=0 --force --ignore-not-found --wait=false"
 	run tab run "kubectl delete namespace parity-$node --ignore-not-found --wait=true"
 	run tab run "kubectl apply -f - <<'EOF'
 $f
@@ -433,7 +434,7 @@ parity_cleanup() {
 	local started=$1 node
 	shift
 	for node in "$@"; do
-		run tab run "kubectl -n parity-$node delete pod --all --grace-period=1 --ignore-not-found --wait=false"
+		run tab run "kubectl -n parity-$node delete pod --all --grace-period=0 --force --ignore-not-found --wait=false"
 		run tab run "kubectl delete namespace parity-$node --ignore-not-found --wait=false"
 	done
 	[ -z "$started" ] || run tab run "rmnode --force $started"
