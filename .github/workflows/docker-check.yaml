@@ -162,7 +162,7 @@ jobs:
       - name: Parity, all nodes
         working-directory: tabernetes
         env:
-          PARITY_SETS: base,svc
+          PARITY_SETS: base,svc,term
         run: |
           docs/docker-node-check/check.sh parity
           cp "${OUT}/parity.md" "${OUT}/parity-all.md"

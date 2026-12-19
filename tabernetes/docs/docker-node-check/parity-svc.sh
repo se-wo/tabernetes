@@ -17,9 +17,9 @@
 #   host-dead-endpoint
 #                  ... the same from hostclient-svc, a hostNetwork pod, to
 #                  the ClusterIP of dead. On tab and the worker node this is
-#                  the host path (the terminal of the tab takes it too): its
-#                  proxy tries the next endpoint, so every request answers.
-#                  A known difference until #133.
+#                  the host path (the terminal of the tab takes it too): it
+#                  picks one endpoint when it dials and does not retry
+#                  (#133).
 #
 # The new pods have names that start with web- when they answer
 # (parity_outcome), but never the label app=web: the cases headless and
@@ -34,12 +34,6 @@ PARITY_CASES_svc=(
 	"dead-endpoint|a ready endpoint that does not listen, 20 requests|answers and refused"
 	"host-dead-endpoint|hostNetwork pod to a Service with a dead endpoint, 20 requests|answers and refused"
 )
-
-# README.md, "Limits": on the host path (the terminal of the tab and
-# hostNetwork pods) the proxy of the tab tries the next endpoint when one
-# refuses the connection; kube-proxy does not. Issue #133 removes both.
-PARITY_KNOWN["host-dead-endpoint:tab"]="answers only|the proxy of the tab tries the next endpoint, #133"
-PARITY_KNOWN["host-dead-endpoint:worker"]="answers only|the proxy of the tab tries the next endpoint, #133"
 
 # parity_ready <ns> <service>: the number of ready endpoints of the Service.
 parity_ready() {
@@ -57,8 +51,8 @@ parity_set_svc() {
 	echo "$node, set svc: web-aff ClusterIP $ip, web-aff-np NodePort $np, dead ClusterIP $deadip, node IP $nodeip" >>"$OUT/$step.txt"
 	parity_barrier "$node" "http://$ip" answer "http://$nodeip:$np" answer http://noep refused http://dead both >/dev/null
 	# The host path has a barrier of its own: on tab and the worker node it
-	# is another proxy. "answer", because there it never refuses (#133).
-	PARITY_POD=hostclient-svc parity_barrier "$node" "http://$deadip" answer >/dev/null
+	# is another path (dialService).
+	PARITY_POD=hostclient-svc parity_barrier "$node" "http://$deadip" both >/dev/null
 
 	# With one ready endpoint, affinity would pass without testing anything.
 	# web-aff-np has the same selector.
