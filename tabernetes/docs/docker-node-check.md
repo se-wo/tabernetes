@@ -196,6 +196,56 @@ What the first run found and fixed: busybox `httpd` in the tab was Apache
 (`tabnode_dns_srv.go`), and endpoints rotated instead of being picked at
 random (#113). Known differences: `nslookup-dots`, `host-dead-endpoint`.
 
+### The set np
+
+The set `np` (`parity-np.sh`, `parity-np.yaml`): NetworkPolicy, with the
+results of upstream Kubernetes. A denied connection is dropped, so `wget`
+times out. The set adds two pods per node: `np-client` with the label
+`role=client`, and `other` without it. The policies come one after the
+other, because each one changes what the others measure:
+
+| Case | Policy | Expected |
+| --- | --- | --- |
+| `np-deny`: `np-client` to a web pod IP | the web pods, `Ingress`, no rule | `timeout` |
+| `np-deny-svc`: `np-client` to the Service `web` | the same | `timeout`: the policy sees the pod behind the ClusterIP |
+| `np-ns`: `other` to the Service `web` | plus ingress from `namespaceSelector` `kubernetes.io/metadata.name: <ns>` | a web pod answers: policies add up |
+| `np-allow-label`: `np-client` to the Service `web` | only ingress from `role=client` on port 8080 | a web pod answers |
+| `np-allow-other`: `other` to the Service `web` | the same | `timeout` |
+| `np-svcport`: `np-client` to the Service `web` (port 80 → 8080) | only ingress from `role=client` on port 80 | `timeout`: a policy matches the port of the pod, not the port of the Service |
+| `np-egress-dns`: `nslookup` of the Service in `np-client` | egress of `role=client` only to `k8s-app=kube-dns` in `kube-system`, 53/UDP and 53/TCP | its ClusterIP |
+| `np-egress-http`: `wget` to the Service in `np-client` | the same | `timeout` |
+| `np-cross-in`: `np-client` of `tab` to a web pod IP of the Docker node | deny on the web pods of the Docker node | `timeout` |
+| `np-cross-out`: `np-client` of the Docker node to a web pod IP of `tab` | deny on the web pods of `tab` | `timeout` |
+
+The cross-node rows are in the column of the Docker node, with `tab` in the
+list; the other columns are `n/a`. The tab decides both: it evaluates the
+egress of the source and the ingress of the destination at the dial, also
+for a pod of another node, and it decides the ingress of its own pods for
+connections through the podlink.
+
+Each policy waits for the data plane: requests every second, at most 20 s,
+until the connection that the policy changes shows its new outcome. The log
+has a `facts:` line with the time. Only then the cases measure. A barrier
+that does not end does not stop the cases, so a policy that does not work
+fails the case.
+
+The Docker node enforces NetworkPolicy with kube-network-policies through
+nfqueue. Its rules queue with `bypass`, so the node passes every packet until
+the daemon has bound its queue, or while it restarts. So the set runs in the
+workflow in a step of its own, "Parity, NetworkPolicy", after the step
+`netpol`. The same-node cases of the Docker node run only after `PASS netpol:
+deny` in `$OUT/summary.txt`, and count only when the pod of
+kube-network-policies did not restart during the set. Otherwise they are
+`n/a`, and a SKIP line gives the reason. Locally:
+
+```bash
+docs/docker-node-check/check.sh join netpol
+PARITY_SETS=np docs/docker-node-check/check.sh parity
+```
+
+A kernel without `nft_queue` (the `netpol` step says SKIP or FAIL) gives
+`n/a` for the same-node cases of the Docker node; the CI runner has it.
+
 ## Known limits
 
 - **A host with cgroups v1 needs `--privileged`.** With the flags of `join`

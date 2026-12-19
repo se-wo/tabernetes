@@ -1,0 +1,37 @@
+# Objects of the set np of the step parity (parity-np.sh), once for each
+# node, next to those of parity.yaml. parity.sh replaces NODE with the node
+# name and NS with the namespace parity-<node>. The NetworkPolicies are not
+# here: parity-np.sh applies them one after the other, because each one
+# changes what the others measure. No pod here has the label app=web, and
+# neither answers HTTP, so neither name starts with web-.
+---
+# np-client: the client of the set, with the label that the policies allow.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: np-client
+  namespace: NS
+  labels: {role: client}
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: np-client
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      command: [sleep, "86400"]
+---
+# other: a second client in the same namespace, without role=client.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: other
+  namespace: NS
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: other
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      command: [sleep, "86400"]
