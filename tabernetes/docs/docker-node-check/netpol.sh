@@ -43,6 +43,15 @@ netpol_mods() {
 	echo "${out# }"
 }
 
+# netpol_engine <node>: "<uid>/<restart count>" of the Running pod of
+# kube-network-policies on the node, or "none". During a rollover two pods
+# are Running, and the value has two uids: it equals no recorded one.
+netpol_engine() {
+	local e
+	e="$(tab run "kubectl get pods -n kube-system -l app=kube-network-policies --field-selector spec.nodeName=$1,status.phase=Running -o jsonpath={.items[*].metadata.uid}/{.items[*].status.containerStatuses[0].restartCount}" 2>/dev/null | tr -d '\r' | tail -1)"
+	[[ $e =~ ^[0-9a-f-]+/[0-9]+$ ]] && echo "$e" || echo none
+}
+
 # netpol_connect: one connection of the client to the server, "ok" on
 # success.
 netpol_connect() {
@@ -55,6 +64,9 @@ netpol_connect() {
 step_netpol() {
 	local host node pod line restarts restarts2 ruleset running=1 ip start t="" why=""
 	node_ns
+	# The pod that passed deny ("node-1 <netpol_engine>"), for the set np of
+	# the step parity: only one of this run.
+	rm -f "$OUT/netpol-engine.txt"
 
 	# Kernel.
 	host="$(netpol_mods)"
@@ -153,6 +165,8 @@ EOF"
 	done
 	if [ -n "$t" ] && ! netpol_connect "$ip"; then
 		netpol_fact "the first denied connection after the policy: ${t} s (each try waits 2 s)"
+		echo "node-1 $(netpol_engine node-1)" >"$OUT/netpol-engine.txt"
+		netpol_fact "kube-network-policies that denied: $(cat "$OUT/netpol-engine.txt")"
 		result PASS "deny: netpol-client does not connect after the NetworkPolicy netpol-deny (after ${t} s)"
 	else
 		result FAIL "deny: netpol-client still connects 10 s after the NetworkPolicy netpol-deny"
