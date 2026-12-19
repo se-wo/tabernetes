@@ -48,12 +48,26 @@ node web/test/e2e/run.mjs web/test/e2e/wasi-hello.test.mjs
 ```
 
 The tests share one page. The first test that needs a node worker starts
-one, and the later tests use it.
+one, and the later tests use it. Each test file talks to the page over one
+DevTools connection (`harness.mjs`), not over a process of `tab.mjs` for each
+command line.
+
+All files take about 10 minutes, `wasi-memory.test.mjs` alone about 5. For a
+quick run, give only the files of your change, or `E2E_NODES=tab`. CI runs
+the files in three shards, each with a page of its own:
+
+```bash
+E2E_SHARD=2/3 node web/test/e2e/run.mjs        # shard 2 of 3
+```
+
+`run.mjs` puts the files into the shards by their duration (`WEIGHTS` in
+`run.mjs`). Add a new file with its seconds there.
 
 Settings, as environment variables:
 
 - `E2E_NODES`: the kinds of nodes for `forEachNode`, default `tab,worker`.
 - `E2E_KEEP=1`: do not delete the namespaces of the tests.
+- `E2E_SHARD=i/n`: run only shard `i` of `n` of the test files.
 - `SITE_DIR`, `SITE_PORT`, `CDP_PORT`, `E2E_OUT`: see `run.mjs`.
 
 ### Add an end-to-end test

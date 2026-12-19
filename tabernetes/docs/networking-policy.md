@@ -688,8 +688,10 @@ Where the code differs from the design above:
   TPROXY answers the SYN before the tab node decides.
 - Strict mode closes a connection that a policy change denies. On a real
   node its next packets are dropped.
-- The DaemonSet uses the newest upstream image, v1.1.2-npa-v1alpha2; the
-  tab nodes run the engine of v1.1.3.
+- The DaemonSet and the tab nodes run v1.1.3. The image of v1.1.2 queued
+  the ICMP error of kube-proxy's REJECT for a Service without endpoints,
+  and nfqueue dropped it: a pod of a Docker node timed out where a real
+  node refuses (parity case svc-noep, upstream issue 425).
 
 ### Tested with a Docker node
 

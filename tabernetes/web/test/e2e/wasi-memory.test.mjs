@@ -156,7 +156,8 @@ const release = () => evalOn(TAB_NODE, () => {
 // after the line of late that its instance got its memory. It gives true if
 // late got a memory during the hold.
 async function lateWaits(ns, t) {
-  if (!/served/.test(await logs(ns, "late-client"))) return false;
+  // A client that has not started yet has no request served either.
+  if (!/served/.test(await logs(ns, "late-client").catch(() => ""))) return false;
   // The two logs have no common order: wait a short time for the line of late.
   await waitFor(async () => /^tabernetes: a new instance got its Wasm memory after \d+\.\d s$/m.test(await logs(ns, "late")), {
     timeout: 30,
