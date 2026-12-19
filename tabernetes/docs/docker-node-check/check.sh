@@ -12,8 +12,8 @@
 # objects in wasi-*.yaml (../wasi-sockets.md, section 10.2). The step netpol
 # (nfqueue on the node, phase 0 of ../networking-policy.md) is in netpol.sh,
 # with its objects in netpol.yaml. The step parity (the parity table of
-# #98: the same cases on tab, a worker node and node-1) is in parity.sh,
-# with its objects in parity.yaml.
+# #98: the same cases on tab, a worker node and node-1) is in parity.sh and
+# parity-<set>.sh, with its objects in parity.yaml and parity-<set>.yaml.
 #
 # Env:
 #   IMAGE       the node image (default ghcr.io/se-wo/tabernetes:latest)

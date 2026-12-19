@@ -21,13 +21,19 @@ on:
       - tabernetes/k8s/tabernetes/tabnode_udp*.go
       - tabernetes/k8s/tabernetes/tabnode_flows.go
       - tabernetes/k8s/tabernetes/tabnode_coredns.go
+      - tabernetes/k8s/tabernetes/tabnode.go
       - tabernetes/k8s/tabernetes/tabnode_net.go
+      - tabernetes/k8s/tabernetes/tabnode_netpol*.go
+      - tabernetes/k8s/tabernetes/tabnode_loopback.go
+      - tabernetes/k8s/tabernetes/tabnode_lifecycle.go
+      - tabernetes/k8s/tabernetes/tabnode_probe.go
       - tabernetes/k8s/tabernetes/tabnode_dial.go
       - tabernetes/k8s/tabernetes/tabnode_dns*.go
       - tabernetes/k8s/tabernetes/tabnode_images_bbhttpd.go
       - tabernetes/k8s/tabernetes/tabnode_images_web.go
       - tabernetes/k8s/tabernetes/nodeworker.go
       - tabernetes/k8s/tabernetes/coreutils.go
+      - tabernetes/k8s/tabernetes/coreutils_misc.go
       - tabernetes/web/src/join.js
       - tabernetes/web/src/wasi*.js
       - tabernetes/web/src/sockets.js
@@ -179,9 +185,11 @@ jobs:
           ! grep -q '^FAIL' "${OUT}/summary.txt"
 
       # The table again after the leave: tab and the worker with the CoreDNS
-      # of the tab.
+      # of the tab. Only the set base: the leave changes only the DNS answers.
       - name: Parity, tab and worker
         working-directory: tabernetes
+        env:
+          PARITY_SETS: base
         run: |
           docs/docker-node-check/check.sh parity
           cp "${OUT}/parity.md" "${OUT}/parity-tab.md"

@@ -30,8 +30,9 @@ container, a built site and about 15 minutes. The workflow
   kubectl token.
 - The step `leave` stops the node with `docker stop`. The agent says bye, and
   the node must be gone within 30 seconds.
-- The step `parity` runs the parity table of #98 (`parity.sh`, objects in
-  `parity.yaml`): the same cases on the tab node, a node in a Web Worker
+- The step `parity` runs the parity table of #98 (`parity.sh` and
+  `parity-<set>.sh`, objects in `parity.yaml` and `parity-<set>.yaml`): the
+  same cases on the tab node, a node in a Web Worker
   (`addnode` starts one if there is none) and the Docker node, see
   [The parity table](#the-parity-table).
 - `manifests.yaml` has the test objects. All pods run on `node-1` and use
@@ -85,7 +86,39 @@ CoreDNS), so it is the reference. `check.sh parity` creates the objects of
 `parity.yaml` once per node, in the namespace `parity-<node>`: two busybox
 `httpd` behind a ClusterIP, a NodePort and a headless Service, and a client
 pod, all on that node. Then it runs each case in the client pod and prints a
-table, `$OUT/parity.md`:
+table, `$OUT/parity.md`.
+
+The cases come in sets. `PARITY_SETS` picks the sets that run, for example
+`PARITY_SETS=base` or `PARITY_SETS=base,svc` (default: all). Only the
+objects of those sets are created. The set `base` is in `parity.sh` and
+`parity.yaml`. Every other set is a pair of files of its own:
+
+- `parity-<set>.sh` has the array `PARITY_CASES_<set>` (one
+  `name|what|expected` entry per case), the function `parity_set_<set>
+  <node>`, and the `PARITY_KNOWN` entries of the set. `parity.sh` sources
+  every `parity-*.sh`.
+- `parity-<set>.yaml` has the objects. A new pod there may have a name that
+  starts with `web-` (the classifier reads that as "a web pod answered"),
+  but never the label `app=web`: `headless` and `endpoints` count those
+  pods, and the setup fails when there are more than 2.
+
+So a new set adds two files and touches no shared code. The helpers for the
+cases are in `parity.sh`:
+
+- `parity_req <url> [count]` requests a URL with `wget -T 3`, one connection
+  each.
+- `parity_outcomes` turns the output into one outcome per request: the name
+  of the web pod, `refused`, `timeout`, `reset` or `no answer: <line>`. The
+  error text of `wget` decides (busybox and the tab print the same texts).
+  The time decides only when there is no text.
+- `parity_order` and `parity_mix` sum the outcomes up.
+- `parity_barrier` waits for the data plane before a set measures:
+  requests to each Service until they show an answer, a refused
+  connection, or both. The EndpointSlice alone is not enough, because
+  kube-proxy and the proxy of the tab follow it with a delay. The log has
+  the time each barrier took.
+
+The set `base`:
 
 | Case | Expected |
 | --- | --- |
@@ -129,7 +162,26 @@ of `tab`. The Docker node also gets `hostclient`, a `hostNetwork` pod:
 | `ext-nodeport`: the Docker host to `<container IP>:<tab NodePort>` | a web pod answers; `n/a` when the host does not reach the node's own NodePort either (the agent without `CAP_SYS_ADMIN`, as with the flags of `join`) |
 
 Without a Docker node or without `tab`, the step prints one SKIP line for
-them. Before #61 was fixed, all but `cross-svc` timed out.
+them. Before #61 was fixed, all but `cross-svc` timed out. They belong to the
+set `base`.
+
+The set `svc` (`parity-svc.sh`, `parity-svc.yaml`): Services beyond a plain
+ClusterIP. Each case sends its requests in one `kubectl exec`.
+
+| Case | Expected |
+| --- | --- |
+| `affinity`: 20 requests to a ClusterIP Service with `sessionAffinity: ClientIP` | one endpoint, 20/20 |
+| `affinity-np`: the same through its NodePort on the client's node IP | one endpoint, 20/20 (kube-proxy applies the affinity for NodePorts too) |
+| `svc-noep`: a Service whose selector matches no pod | `refused` (kube-proxy rejects; it does not drop) |
+| `dead-endpoint`: 20 requests to a Service with two ready endpoints, one of which does not listen | answers and refused (kube-proxy does not try the other endpoint) |
+
+Without affinity, 20 requests reach one endpoint with a chance of 2⁻¹⁹; all
+20 requests of `dead-endpoint` land on one side with the same chance. The
+terminal of the tab (not a pod) does try the next endpoint; that path is
+not in the table.
+
+The workflow runs all sets after the join, and only `base` after the leave,
+because the leave changes only the DNS answers.
 
 What the first run found and fixed: busybox `httpd` in the tab was Apache
 (`tabnode_images_bbhttpd.go`), the tab's DNS had no SRV records
