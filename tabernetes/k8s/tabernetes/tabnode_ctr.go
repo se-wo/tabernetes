@@ -519,7 +519,7 @@ func (w *podWorker) rootFS(c *ctr, pod *v1.Pod) (*rootFS, error) {
 	files := map[string]string{
 		"/etc/hostname":    hostname + "\n",
 		"/etc/hosts":       fmt.Sprintf("127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n%s\t%s\n", ip, hostname),
-		"/etc/resolv.conf": fmt.Sprintf("search %s.svc.cluster.local svc.cluster.local cluster.local\nnameserver 10.96.0.10\noptions ndots:5\n", pod.Namespace),
+		"/etc/resolv.conf": podResolvConf(pod),
 		"/etc/os-release":  "NAME=\"Tabernetes\"\nPRETTY_NAME=\"Tabernetes (a browser tab)\"\nID=tabernetes\n",
 		"/etc/passwd":      imagePasswd(c.image),
 		"/etc/group":       imageGroup(c.image),

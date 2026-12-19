@@ -333,7 +333,11 @@ parity_set_base() {
 	out="$(parity_exec "$node" "nslookup web.$ns")"
 	if [ -n "$ip" ] && [ "$(parity_addresses "$out")" = "$ip" ]; then
 		printf 'nslookup-dots\tClusterIP\n' >>"$res"
-	elif grep -q NXDOMAIN <<<"$out"; then
+	elif grep -Eq 'NXDOMAIN|SERVFAIL' <<<"$out"; then
+		# <svc>.<ns> without the search path is a name in the top-level
+		# domain <ns>: CoreDNS forwards it to the resolver of the node,
+		# which says NXDOMAIN or, on some GitHub runners, SERVFAIL. Both
+		# mean the name is not found.
 		printf 'nslookup-dots\tNXDOMAIN\n' >>"$res"
 	else
 		printf 'nslookup-dots\t%s\n' "$(parity_addresses "$out" | tr '\n' ' ' | sed 's/ $//;s/^$/no address/')" >>"$res"

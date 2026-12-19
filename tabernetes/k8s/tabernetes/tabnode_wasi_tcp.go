@@ -848,6 +848,9 @@ func lookupAddrs(ctx context.Context, name string) []string {
 		})
 		return ips
 	}
+	if dnsBlocked(ctx, name) {
+		return nil
+	}
 	a, ok := dnsLookup(ctx, name)
 	if !ok {
 		return nil

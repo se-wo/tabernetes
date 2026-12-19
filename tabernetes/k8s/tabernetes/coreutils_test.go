@@ -26,6 +26,12 @@ import (
 // (go_js_wasm_exec), which lacks os.Pipe, so xargs is not covered here.
 func sh(t *testing.T, script string) (string, int) {
 	t.Helper()
+	return shCtx(t, context.Background(), script)
+}
+
+// shCtx is sh with the context ctx, such as the context of a pod.
+func shCtx(t *testing.T, ctx context.Context, script string) (string, int) {
+	t.Helper()
 	var out bytes.Buffer
 	var self interp.ExecHandlerFunc
 	handler := func(next interp.ExecHandlerFunc) interp.ExecHandlerFunc {
@@ -45,7 +51,7 @@ func sh(t *testing.T, script string) (string, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = r.Run(context.Background(), f)
+	err = r.Run(ctx, f)
 	code := 0
 	if st, ok := interp.IsExitStatus(err); ok {
 		code = int(st)

@@ -24,9 +24,12 @@
 #   np-egress-deny  a policy on np-client with Egress and no rule: wget to
 #                   the Service web says "bad address", because the DNS
 #                   queries are dropped too (np-client has the resolver
-#                   options timeout:1 attempts:1, so that takes about 4 s,
-#                   not 40). The tab resolves in the process and only the
-#                   connection is denied: a timeout, #137.
+#                   options timeout:1 attempts:1, so that takes about 2 s,
+#                   not 20: glibc queries two names, the first of the
+#                   search path and the name as is). The tab and its worker
+#                   nodes ask the policy about the query to the nameservers
+#                   of the pod before a name lookup in the process, and
+#                   wait the same time.
 #
 # Cross-node cases, in the column of the Docker node, only when tab is in the
 # list too (the other columns are n/a):
@@ -75,11 +78,6 @@ PARITY_CASES_np=(
 	"np-cross-in|tab pod to a Docker pod IP behind a deny policy|timeout"
 	"np-cross-out|Docker pod to a tab pod IP behind a deny policy|timeout"
 )
-
-# The tab and its worker nodes resolve names in the process, past the egress
-# policy, and only the connection is denied (#137).
-PARITY_KNOWN["np-egress-deny:tab"]="timeout|#137: the name lookup of the tab bypasses an egress policy on DNS"
-PARITY_KNOWN["np-egress-deny:worker"]="timeout|#137: the name lookup of the tab bypasses an egress policy on DNS"
 
 # NP_SAME: the cases that the engine of the node itself decides.
 NP_SAME=(np-deny np-deny-svc np-ns np-allow-label np-allow-other np-svcport np-egress-dns np-egress-http np-egress-deny)

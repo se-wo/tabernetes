@@ -173,6 +173,47 @@ The UDP table of a tab node (`tabnode_udp.go`, `tabnode_flows.go`,
 Between nodes, the source node and the destination node each examine their
 part (see "The udp channel").
 
+### Name lookups on the tab nodes
+
+`nslookup` sends its queries over the UDP table, so the policy applies as
+above. The other tools of a pod (`wget`, `curl`, `nc`, `telnet`, `ping`, the
+name lookups of WebAssembly pods) resolve in the process, from the service
+proxy. Before such a lookup, `dnsBlocked` (`tabnode_resolver.go`) asks
+`udpPolicy` about the query of the resolver to each nameserver of the pod's
+`/etc/resolv.conf`, in order: from the pod IP to the nameserver on 53/UDP,
+after the Service translation to one endpoint for the ClusterIP of kube-dns
+(#137).
+
+- If the policy drops the queries to all nameservers, the lookup fails
+  after the time that glibc waits: `timeout` for each nameserver, `attempts`
+  times, for two names (glibc stops the search path at the first timeout and
+  then tries the name as is; one name with a trailing dot or without a
+  search path). With the defaults that is 20 s, with `timeout:1 attempts:1`
+  2 s (measured with `busybox:latest` on a Docker node, with the queries to
+  the nameserver dropped: 2 s, 1 s for `web.`, 20 s and 10 s with the
+  defaults, exit code 1). busybox `wget` then prints `bad address` (exit code 1), `curl` gives
+  `Could not resolve host` (6), or `Resolving timed out` (28) when `-m`
+  runs out first.
+- If the first nameserver that gets the query is not the cluster DNS (the
+  ClusterIP of kube-dns or a CoreDNS pod), for example with `dnsPolicy:
+  None`, it does not know the names of the cluster: they fail (NXDOMAIN),
+  other names resolve outside the cluster as before.
+- Each denied nameserver before the one that answers costs its timeout.
+
+The model is glibc's (`busybox:latest` is the glibc variant); musl images
+(`busybox:musl`, alpine, `curlimages/curl`) wait differently. An IP or a
+name of `/etc/hosts` needs no query. As for `nslookup`, the cluster DNS
+without a ready kube-dns endpoint for 53/UDP is not examined, nor are the
+terminal and hostNetwork pods.
+
+The kubelet part of `/etc/resolv.conf` follows `dnsPolicy: None` and
+`dnsConfig` (with the kubelet's limits: 3 nameservers, 32 search domains,
+2048 characters). `dnsPolicy: Default`, and `ClusterFirst` with
+`hostNetwork`, get the node's resolv.conf from a real kubelet; a browser tab
+has none (names outside the cluster go to the browser's resolver), so on the
+tab these pods get the cluster resolv.conf, and their lookups resolve the
+names of the cluster, which they would not on a real node.
+
 ### ICMP on the tab nodes
 
 `ping` (`docs/wasi-sockets.md`, section 7.9) asks the engine for each echo
