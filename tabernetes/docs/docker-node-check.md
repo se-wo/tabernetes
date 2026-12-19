@@ -224,14 +224,20 @@ node `hostclient-tp`, a `hostNetwork` pod that listens on no port.
 | `host-itp-none`: the same from `hostclient-tp` to the ClusterIP | `timeout` (on `tab` and the worker node the host path, like the terminal) |
 | `etp-pod`: `<node IP>:<NodePort>` of `etp-away` (`externalTrafficPolicy: Local`, `web-away` only) | a web pod answers (kube-proxy gives pod traffic the Cluster policy) |
 | `host-etp-lo`: `hostclient-tp` to `127.0.0.1:<the same NodePort>` | a web pod answers (traffic of the node itself, `src-type LOCAL`, gets the Cluster policy too) |
-| `ext-etp-remote`: the Docker host to `<container IP>:<the same NodePort>` | `timeout` (traffic from outside the cluster, no local endpoint); Docker node only |
-| `ext-etp-local`: the Docker host to `<container IP>:<NodePort of etp-here>` (`externalTrafficPolicy: Local`, the `web` pods) | a web pod answers; Docker node only |
+| `ext-etp-remote`: the Docker host to `<container IP>:<the same NodePort>` | `timeout` (traffic from outside the cluster, no local endpoint); Docker node only; never runs in CI (`n/a`) |
+| `ext-etp-local`: the Docker host to `<container IP>:<NodePort of etp-here>` (`externalTrafficPolicy: Local`, the `web` pods) | a web pod answers; Docker node only; never runs in CI (`n/a`) |
 
 The two `ext-` rows have the guard of `ext-nodeport`: they are `n/a` when
-the Docker host does not reach the node's own NodePort (in CI). In a local
-run with `--privileged`, the guard passed, and both rows gave the expected
-result: kube-proxy of the node counts the Docker host as outside the
-cluster. The tab and
+the Docker host does not reach the node's own NodePort. That is the case
+for the agent without `CAP_SYS_ADMIN`, so with the flags of `join` that CI
+uses the two rows are always `n/a`: CI neither confirms nor refutes them.
+The Docker host is the only client outside the cluster that the check has;
+the runner already is that client, so there is no other way to test them
+in CI. They run locally with `NODE_FLAGS="--privileged ..."`. In such a run
+(2026-12-19, `PARITY_SETS=base,svc,term,tp`), the guard passed, and
+`ext-etp-remote` timed out (`curl: (28) Connection timed out after 3002
+milliseconds`) while `ext-etp-local` got a web pod: kube-proxy of the node
+counts the Docker host as outside the cluster. The tab and
 the worker node have no client outside the cluster: every pod is in the
 ClusterCIDR, the rest is the host of the node, and no Docker host reaches
 their node IP. So `externalTrafficPolicy` cannot make a difference there;
@@ -239,7 +245,8 @@ the limits of `README.md` say so. Before the set, the tab refused
 `itp-none` and `host-itp-none` at once; now it drops them, as kube-proxy
 does, on the pod path, the host path and for UDP. Before the requests, the
 set waits for the data plane: answers from `itp` and `etp-away` (pod and
-host), and `itp-away` no longer refused. `itp-local` also checks that the
+host), `web-away` ready in the EndpointSlice of `itp-away`, and `itp-away`
+no longer refused. `itp-local` also checks that the
 EndpointSlice of `itp` lists 3 ready endpoints; without `web-away` it
 would pass without testing anything. A false pass of `itp-local` without
 Local has a chance of (2/3)²⁰, about 0.03 %.

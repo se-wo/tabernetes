@@ -113,10 +113,20 @@ parity_set_tp() {
 	echo "$node, set tp: web-away on $away, itp ClusterIP $ip, itp-away ClusterIP $awayip, etp-away NodePort $np, node IP $nodeip" >>"$OUT/$step.txt"
 
 	# The barriers: the local web pods behind itp, web-away behind etp-away
-	# (from the pod and from the host), and itp-away until it no longer
-	# refuses (no endpoint seen yet gives a REJECT).
+	# (from the pod and from the host), and itp-away: first web-away ready
+	# in its EndpointSlice, then requests until it no longer refuses (no
+	# endpoint seen yet gives a REJECT). itp and itp-away come from one
+	# apply and itp answers, so a timeout here is the drop, not a Service
+	# that kube-proxy has not programmed yet.
 	parity_barrier "$node" "http://$ip" answer "http://$nodeip:$np" answer >/dev/null
 	PARITY_POD=hostclient-tp parity_barrier "$node" "http://127.0.0.1:$np" answer >/dev/null
+	n=0
+	for _ in $(seq 20); do
+		n="$(parity_get "get endpointslice -n $ns -l kubernetes.io/service-name=itp-away -o jsonpath='{range .items[*].endpoints[?(@.conditions.ready==true)]}{.addresses[0]}{\" \"}{end}'" | wc -w)"
+		[ "$n" = 1 ] && break
+		sleep 1
+	done
+	echo "barrier itp-away: $n ready endpoint(s) in its EndpointSlice" >>"$OUT/$step.txt"
 	# shellcheck disable=SC2016 # for the shell in the pod
 	parity_exec "$node" 's=$(date +%s); while [ $(($(date +%s) - s)) -lt 20 ]; do o=$(wget -qO- -T '"$PARITY_BARRIER_T"' http://'"$awayip"' 2>&1); case "$o" in *refused*) sleep 1 ;; *) break ;; esac; done; echo "barrier itp-away: not refused after $(($(date +%s) - s)) s: $o"' >/dev/null
 

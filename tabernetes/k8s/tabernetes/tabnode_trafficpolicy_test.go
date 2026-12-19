@@ -103,6 +103,92 @@ func TestLocalPolicyLocalEndpoint(t *testing.T) {
 	}
 }
 
+// TestLocalPolicyServingTerminating: Local picks the endpoints of this node
+// on their own, as CategorizeEndpoints does: with no local ready endpoint it
+// falls back to the local serving ones that are terminating, even when an
+// endpoint on node-1 is ready (a rolling update of a node-local Service).
+// A local endpoint that is not serving is not used: the connection drops.
+func TestLocalPolicyServingTerminating(t *testing.T) {
+	here, notServing := nextLoopbackIP(), nextLoopbackIP()
+	terminating := func(ip string, serving bool) discoveryv1.Endpoint {
+		return discoveryv1.Endpoint{Addresses: []string{ip}, NodeName: ptr.To(tabNodeName), Conditions: discoveryv1.EndpointConditions{
+			Ready: ptr.To(false), Serving: ptr.To(serving), Terminating: ptr.To(true)}}
+	}
+	svc := func(name, ip string, local bool) *v1.Service {
+		s := udpService(name, ip, v1.ServicePort{Name: "http", Port: 80, Protocol: v1.ProtocolTCP})
+		if local {
+			s.Spec.InternalTrafficPolicy = ptr.To(v1.ServiceInternalTrafficPolicyLocal)
+		}
+		return s
+	}
+	term := udpSlice("term", tpEPPort())
+	term.Endpoints = append(term.Endpoints, terminating(here, true), awayEndpoint("10.244.1.10"))
+	cl := udpSlice("cl", tpEPPort())
+	cl.Endpoints = append(cl.Endpoints, terminating(here, true), awayEndpoint("10.244.1.11"))
+	gone := udpSlice("gone", tpEPPort())
+	gone.Endpoints = append(gone.Endpoints, terminating(notServing, false), awayEndpoint("10.244.1.12"))
+	s := flowNode(t, []*v1.Service{svc("term", "10.96.140.7", true), svc("cl", "10.96.140.8", false), svc("gone", "10.96.140.9", true)}, term, cl, gone)
+	for range 20 {
+		if e, ok, err := s.endpointFor("10.96.140.7:80", nextLoopbackIP()); !ok || err != nil || e.ip != here {
+			t.Fatalf("local: endpoint %+v, ok %v, err %v; want the terminating %s", e, ok, err, here)
+		}
+		// Cluster: a ready endpoint anywhere wins over a terminating one.
+		if e, ok, err := s.endpointFor("10.96.140.8:80", nextLoopbackIP()); !ok || err != nil || e.ip != "10.244.1.11" {
+			t.Fatalf("cluster: endpoint %+v, ok %v, err %v; want the ready 10.244.1.11", e, ok, err)
+		}
+	}
+	if _, ok, err := s.endpointFor("10.96.140.9:80", nextLoopbackIP()); !ok || err != errNoLocalEndpoints {
+		t.Errorf("not serving: ok %v, err %v; want errNoLocalEndpoints", ok, err)
+	}
+}
+
+// TestLocalPolicySessionAffinity: sessionAffinity ClientIP picks among the
+// endpoints that Local leaves, as the chain of kube-proxy matches its
+// "recent" entries only after the Local filter. A sticky entry to an
+// endpoint on another node does not survive, and a dropped connection
+// creates no entry.
+func TestLocalPolicySessionAffinity(t *testing.T) {
+	here := nextLoopbackIP()
+	svc := func(name, ip string) *v1.Service {
+		s := udpService(name, ip, v1.ServicePort{Name: "http", Port: 80, Protocol: v1.ProtocolTCP})
+		s.Spec.InternalTrafficPolicy = ptr.To(v1.ServiceInternalTrafficPolicyLocal)
+		s.Spec.SessionAffinity = v1.ServiceAffinityClientIP
+		return s
+	}
+	both := udpSlice("both", tpEPPort(), here)
+	both.Endpoints = append(both.Endpoints, awayEndpoint("10.244.1.13"))
+	away := udpSlice("away", tpEPPort())
+	away.Endpoints = append(away.Endpoints, awayEndpoint("10.244.1.14"))
+	s := flowNode(t, []*v1.Service{svc("both", "10.96.140.10"), svc("away", "10.96.140.11")}, both, away)
+	client := nextLoopbackIP()
+	key := func(name string) string { return "default/" + name + ":http|" + client }
+
+	s.mu.Lock()
+	s.sticky[key("both")] = &stickyEP{addr: "10.244.1.13:8080", last: time.Now()}
+	s.mu.Unlock()
+	for range 5 {
+		if e, ok, err := s.endpointFor("10.96.140.10:80", client); !ok || err != nil || e.ip != here {
+			t.Fatalf("sticky remote: endpoint %+v, ok %v, err %v; want %s", e, ok, err, here)
+		}
+	}
+	s.mu.Lock()
+	st := s.sticky[key("both")]
+	s.mu.Unlock()
+	if want := net.JoinHostPort(here, "8080"); st == nil || st.addr != want {
+		t.Errorf("sticky entry %+v, want %s", st, want)
+	}
+
+	if _, ok, err := s.endpointFor("10.96.140.11:80", client); !ok || err != errNoLocalEndpoints {
+		t.Errorf("away: ok %v, err %v; want errNoLocalEndpoints", ok, err)
+	}
+	s.mu.Lock()
+	st = s.sticky[key("away")]
+	s.mu.Unlock()
+	if st != nil {
+		t.Errorf("a drop created the sticky entry %+v", st)
+	}
+}
+
 // isTimeout reports whether err is a dial timeout, not a refusal.
 func isTimeout(err error) bool {
 	var ne net.Error
@@ -160,6 +246,9 @@ func TestLocalPolicyHoldsForward(t *testing.T) {
 	if n, err := c.Read(make([]byte, 1)); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Errorf("itp: read %d, %v; want no answer until the deadline", n, err)
 	}
+	if _, err := c.Write([]byte("GET / HTTP/1.0\r\n\r\n")); err != nil {
+		t.Errorf("itp: write: %v; want the bytes consumed", err)
+	}
 	c2, err := net.Dial("tcp", "10.96.140.4:80")
 	if err != nil {
 		t.Fatal(err)
@@ -168,6 +257,27 @@ func TestLocalPolicyHoldsForward(t *testing.T) {
 	c2.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if b, err := io.ReadAll(c2); err != nil || len(b) != 0 {
 		t.Errorf("empty: %q, %v; want the connection closed", b, err)
+	}
+}
+
+// TestLocalPolicyForwardHoldEnds: the hold of forward is bounded: the
+// service proxy closes a held connection at synTimeout, so an abandoned
+// client is not held forever.
+func TestLocalPolicyForwardHoldEnds(t *testing.T) {
+	old := synTimeout
+	synTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { synTimeout = old })
+	tpNode(t)
+	c, err := net.Dial("tcp", "10.96.140.1:80")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	start := time.Now()
+	c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	b, err := io.ReadAll(c)
+	if d := time.Since(start); err != nil || len(b) != 0 || d < 250*time.Millisecond || d > 2*time.Second {
+		t.Errorf("itp: %q, %v after %v; want EOF at synTimeout (300ms)", b, err, d)
 	}
 }
 

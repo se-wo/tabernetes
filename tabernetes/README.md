@@ -382,10 +382,14 @@ with the search path of the pod, in pods and in the terminal:
 of the endpoints at random, as kube-proxy in iptables mode picks it on a
 Docker node, but with `sessionAffinity: ClientIP` a client IP (a pod, or the
 node IP for the terminal) keeps its first endpoint for `timeoutSeconds`, and
-`internalTrafficPolicy: Local` uses the endpoints on the tab node only; with
-endpoints only on other nodes the connection is dropped (the client times
-out), as kube-proxy drops it. The apiserver dials pods
-directly (`k8s/patch.go`), so its service and pod proxy work, too.
+`internalTrafficPolicy: Local` uses the endpoints on the tab node only (the
+ready ones, else the serving ones that are terminating, as kube-proxy picks
+them); with endpoints only on other nodes the connection is dropped, as
+kube-proxy drops it: the client times out. A client that reaches the
+listener of the Service directly, not through the dial of a pod or the
+terminal, sees the connection open and then no answer (`nc -z` reports the
+port open); the tab closes it after 127 s. The apiserver dials pods directly
+(`k8s/patch.go`), so its service and pod proxy work, too.
 
 `tabnode_coredns.go` is the CoreDNS of the tab: the built-in image
 `registry.k8s.io/coredns/coredns` logs like the real one, serves `/health`,

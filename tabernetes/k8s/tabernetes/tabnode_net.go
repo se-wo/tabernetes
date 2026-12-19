@@ -343,7 +343,10 @@ func (s *serviceProxy) forward(c net.Conn, t svcPort, client string) {
 // already accepted: no answer and no close until the client closes, at most
 // synTimeout, as long as a dropped SYN keeps a client waiting.
 func holdDropped(c net.Conn) {
-	c.SetReadDeadline(time.Now().Add(synTimeout))
+	// A timer, not a read deadline: it bounds the hold for every net.Conn,
+	// also for one whose SetReadDeadline does nothing.
+	t := time.AfterFunc(synTimeout, func() { c.Close() })
+	defer t.Stop()
 	io.Copy(io.Discard, c)
 	c.Close()
 }
@@ -361,10 +364,10 @@ var endpointDialTimeout = 15 * time.Second
 // does not (#133). A service without endpoints refuses (the REJECT rule);
 // one with internalTrafficPolicy Local and endpoints on other nodes only
 // drops: the dial waits until ctx ends, then times out (the DROP rule "has
-// no local endpoints"). Any other failure (the apiserver, a port-forward, an endpoint out of
-// reach) is logged, as forward logs it, and the client gets what a kernel
-// would report for addr: a timeout after endpointDialTimeout, else "no
-// route to host", without the endpoint or the internal error.
+// no local endpoints"). Any other failure (the apiserver, a port-forward, an
+// endpoint out of reach) is logged, as forward logs it, and the client gets
+// what a kernel would report for addr: a timeout after endpointDialTimeout,
+// else "no route to host", without the endpoint or the internal error.
 // src is the source of a hostNetwork pod with a local port, else nil (the
 // node IP).
 func (s *serviceProxy) dialService(ctx context.Context, addr string, src *net.TCPAddr) (c net.Conn, ok bool, err error) {
@@ -609,13 +612,20 @@ func (s *serviceProxy) endpointsAny(t svcPort) (eps []endpoint, hasAny bool) {
 			}
 		}
 	}
+	hasAny = len(ready) > 0 || len(serving) > 0
+	if t.local {
+		// internalTrafficPolicy Local: the endpoints on the node of the
+		// client, chosen on their own as CategorizeEndpoints chooses them:
+		// the local ready ones, else the local serving ones that are
+		// terminating, even if a remote endpoint is ready.
+		isRemote := func(e endpoint) bool { return e.remote }
+		if l := slices.DeleteFunc(ready, isRemote); len(l) > 0 {
+			return l, hasAny
+		}
+		return slices.DeleteFunc(serving, isRemote), hasAny
+	}
 	if len(ready) == 0 {
 		ready = serving
-	}
-	hasAny = len(ready) > 0
-	if t.local {
-		// internalTrafficPolicy Local: the endpoints on the node of the client.
-		ready = slices.DeleteFunc(ready, func(e endpoint) bool { return e.remote })
 	}
 	return ready, hasAny
 }
