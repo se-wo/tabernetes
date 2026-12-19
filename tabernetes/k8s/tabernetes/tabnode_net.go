@@ -312,7 +312,14 @@ type endpoint struct {
 // dial through dialCluster; those pick their endpoint when they dial
 // (dialService), so a refusing endpoint refuses the dial.
 func (s *serviceProxy) forward(c net.Conn, t svcPort, client string) {
-	eps := s.endpoints(t)
+	eps, hasAny := s.endpointsAny(t)
+	if len(eps) == 0 && hasAny {
+		// internalTrafficPolicy Local without an endpoint on this node:
+		// kube-proxy drops the SYN. The connection is already accepted, so
+		// it stays silent until the client gives up.
+		holdDropped(c)
+		return
+	}
 	if len(eps) == 0 {
 		c.Close() // like a REJECT rule of kube-proxy: no endpoints
 		return
@@ -332,6 +339,15 @@ func (s *serviceProxy) forward(c net.Conn, t svcPort, client string) {
 	go pipeConns(c, up)
 }
 
+// holdDropped is a dropped connection for a client that the listener has
+// already accepted: no answer and no close until the client closes, at most
+// synTimeout, as long as a dropped SYN keeps a client waiting.
+func holdDropped(c net.Conn) {
+	c.SetReadDeadline(time.Now().Add(synTimeout))
+	io.Copy(io.Discard, c)
+	c.Close()
+}
+
 // endpointDialTimeout bounds the dial of one endpoint by the service proxy:
 // a port-forward through the apiserver can hang in its upgrade.
 var endpointDialTimeout = 15 * time.Second
@@ -342,8 +358,10 @@ var endpointDialTimeout = 15 * time.Second
 // it, with sessionAffinity for the client hostClient(src); ok is true. The
 // dial fails as the endpoint fails: a refusing endpoint refuses the dial,
 // with addr as its address, and no other endpoint is tried, as kube-proxy
-// does not (#133). A service without endpoints refuses (the REJECT rule).
-// Any other failure (the apiserver, a port-forward, an endpoint out of
+// does not (#133). A service without endpoints refuses (the REJECT rule);
+// one with internalTrafficPolicy Local and endpoints on other nodes only
+// drops: the dial waits until ctx ends, then times out (the DROP rule "has
+// no local endpoints"). Any other failure (the apiserver, a port-forward, an endpoint out of
 // reach) is logged, as forward logs it, and the client gets what a kernel
 // would report for addr: a timeout after endpointDialTimeout, else "no
 // route to host", without the endpoint or the internal error.
@@ -355,7 +373,10 @@ func (s *serviceProxy) dialService(ctx context.Context, addr string, src *net.TC
 		return nil, false, nil
 	}
 	dst := literalTCPAddr(addr)
-	eps := s.endpoints(t)
+	eps, hasAny := s.endpointsAny(t)
+	if len(eps) == 0 && hasAny {
+		return nil, true, dropped(ctx, dst)
+	}
 	if len(eps) == 0 {
 		return nil, true, refusedError(dst)
 	}
@@ -441,18 +462,26 @@ func (s *serviceProxy) pick(t svcPort, client string, eps []endpoint) int {
 	return i
 }
 
-var errNoEndpoints = errors.New("service has no ready endpoints")
+var (
+	errNoEndpoints      = errors.New("service has no ready endpoints")
+	errNoLocalEndpoints = errors.New("service has no local endpoints")
+)
 
 // endpointFor is the DNAT of kube-proxy for a pod (tabnode_netpol.go): the
 // endpoint that a connection to addr, a cluster IP or node port, goes to.
 // ok is false when addr is not a service; err is errNoEndpoints when the
-// service has no endpoint (kube-proxy rejects those connections).
+// service has no endpoint (kube-proxy rejects those connections), and
+// errNoLocalEndpoints for internalTrafficPolicy Local when its endpoints are
+// all on other nodes (kube-proxy drops those connections).
 func (s *serviceProxy) endpointFor(addr, client string) (e endpoint, ok bool, err error) {
 	t, ok := s.target(addr)
 	if !ok {
 		return endpoint{}, false, nil
 	}
-	eps := s.endpoints(t)
+	eps, hasAny := s.endpointsAny(t)
+	if len(eps) == 0 && hasAny {
+		return endpoint{}, true, errNoLocalEndpoints
+	}
 	if len(eps) == 0 {
 		return endpoint{}, true, errNoEndpoints
 	}
@@ -514,8 +543,18 @@ func (s *serviceProxy) dialEndpoint(ctx context.Context, e endpoint, src *net.TC
 // of the port (TCP or UDP); if there are none, the serving ones that are
 // terminating, as kube-proxy does.
 func (s *serviceProxy) endpoints(t svcPort) []endpoint {
+	eps, _ := s.endpointsAny(t)
+	return eps
+}
+
+// endpointsAny is endpoints, and whether the service port has a usable
+// endpoint anywhere in the cluster (hasAnyEndpoints of CategorizeEndpoints
+// in kube-proxy). The two differ for internalTrafficPolicy Local with
+// endpoints on other nodes only: kube-proxy drops those connections (the
+// rule "has no local endpoints"), it does not reject them.
+func (s *serviceProxy) endpointsAny(t svcPort) (eps []endpoint, hasAny bool) {
 	if s.slices == nil {
-		return nil
+		return nil, false
 	}
 	objs, _ := s.slices.ByIndex(sliceIndex, t.namespace+"/"+t.name)
 	var ready, serving []endpoint
@@ -573,11 +612,12 @@ func (s *serviceProxy) endpoints(t svcPort) []endpoint {
 	if len(ready) == 0 {
 		ready = serving
 	}
+	hasAny = len(ready) > 0
 	if t.local {
 		// internalTrafficPolicy Local: the endpoints on the node of the client.
 		ready = slices.DeleteFunc(ready, func(e endpoint) bool { return e.remote })
 	}
-	return ready
+	return ready, hasAny
 }
 
 func deref(p *string) string {

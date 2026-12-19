@@ -280,6 +280,10 @@ func (n *tabNode) dialFromPod(ctx context.Context, src *net.TCPAddr, addr string
 	if n.net != nil {
 		e, ok, err := n.net.endpointFor(addr, srcIP)
 		switch {
+		case ok && err == errNoLocalEndpoints:
+			// internalTrafficPolicy Local without a local endpoint:
+			// kube-proxy drops, before any NetworkPolicy.
+			return nil, dropped(ctx, dst)
 		case ok && err != nil:
 			return nil, refusedError(dst)
 		case ok:

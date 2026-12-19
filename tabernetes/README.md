@@ -382,7 +382,9 @@ with the search path of the pod, in pods and in the terminal:
 of the endpoints at random, as kube-proxy in iptables mode picks it on a
 Docker node, but with `sessionAffinity: ClientIP` a client IP (a pod, or the
 node IP for the terminal) keeps its first endpoint for `timeoutSeconds`, and
-`internalTrafficPolicy: Local` uses the endpoints on the tab node only. The apiserver dials pods
+`internalTrafficPolicy: Local` uses the endpoints on the tab node only; with
+endpoints only on other nodes the connection is dropped (the client times
+out), as kube-proxy drops it. The apiserver dials pods
 directly (`k8s/patch.go`), so its service and pod proxy work, too.
 
 `tabnode_coredns.go` is the CoreDNS of the tab: the built-in image
@@ -981,6 +983,11 @@ format.
   without a dot: there `nslookup web.default` gives NXDOMAIN, and
   `nslookup web.default.svc.cluster.local` or `wget web.default` work.
   The parity table (`docs/docker-node-check.md`) lists this difference.
+- `externalTrafficPolicy` is not applied on the tab and worker nodes: no
+  client outside the cluster reaches their node ports. Their pods and their
+  host (the terminal, `hostNetwork` pods) get the endpoints of the whole
+  cluster, as kube-proxy gives them to traffic of pods and of the node
+  itself on a Docker node (the set `tp` of the parity table).
 - `ping` gets ICMP echo replies only on one tab node: from its pods, its node
   IP and `127.0.0.1`. To an IP of another node, it shows "ICMP between nodes
   is not available" ([ICMP echo](#icmp-echo)).
