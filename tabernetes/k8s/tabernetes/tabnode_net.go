@@ -848,7 +848,7 @@ func (s *serviceProxy) dnsServer() string {
 			return clusterIPs(svc)[0]
 		}
 	}
-	return "10.96.0.10"
+	return clusterDNSIP
 }
 
 // serviceEnv is the docker-link style environment of services of a namespace

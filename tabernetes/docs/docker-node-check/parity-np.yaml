@@ -6,9 +6,10 @@
 # neither answers HTTP, so neither name starts with web-.
 ---
 # np-client: the client of the set, with the label that the policies allow.
-# The resolver options make a name that does not resolve fail after about
-# 4 s (ndots:5: four names, 1 s each) instead of 40 s: np-egress-deny drops
-# the DNS queries.
+# The resolver options make a name whose queries time out fail after about
+# 2 s instead of 20 s: glibc stops the search path at the first timeout and
+# then tries the name as is, two names of 1 s each. np-egress-deny drops the
+# DNS queries.
 apiVersion: v1
 kind: Pod
 metadata:

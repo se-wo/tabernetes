@@ -24,10 +24,12 @@
 #   np-egress-deny  a policy on np-client with Egress and no rule: wget to
 #                   the Service web says "bad address", because the DNS
 #                   queries are dropped too (np-client has the resolver
-#                   options timeout:1 attempts:1, so that takes about 4 s,
-#                   not 40). The tab and its worker nodes ask the policy
-#                   about the query to kube-dns before a name lookup in the
-#                   process, and wait the same time.
+#                   options timeout:1 attempts:1, so that takes about 2 s,
+#                   not 20: glibc queries two names, the first of the
+#                   search path and the name as is). The tab and its worker
+#                   nodes ask the policy about the query to the nameservers
+#                   of the pod before a name lookup in the process, and
+#                   wait the same time.
 #
 # Cross-node cases, in the column of the Docker node, only when tab is in the
 # list too (the other columns are n/a):

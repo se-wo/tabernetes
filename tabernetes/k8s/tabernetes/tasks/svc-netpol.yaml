@@ -11,7 +11,8 @@ text: |
 
   Create NetworkPolicy db-allow-backend so that only pods with the label
   role=backend reach the pods with app=db, on TCP port 80. All other
-  incoming traffic to db is denied.
+  incoming traffic to db is denied. Pod backend must still reach db
+  through the Service name db.
 setup:
   manifests: |
     apiVersion: v1
@@ -70,12 +71,19 @@ checks:
 - name: db-allow-backend allows only port 80
   kubectl: [get, networkpolicy, db-allow-backend, -o, "jsonpath={.spec.ingress[*].ports[*].port}"]
   matches: "^80$"
+# backend uses the name db, as the text asks: an egress policy that drops
+# its DNS queries makes it fail, as on a real cluster, with "bad address"
+# after the timeouts of its resolv.conf (20 s for busybox), so the check
+# waits longer than that. other uses the IP from the service environment,
+# so the check does not depend on its DNS: only ingress to db matters.
 - name: backend reaches db
   kubectl: [exec, backend, --, wget, -qO-, -T, "3", http://db]
   contains: Welcome to nginx
+  timeout: 45s
 - name: other does not reach db
-  kubectl: [exec, other, --, sh, -c, "wget -qO- -T 2 http://db >/dev/null 2>&1 && echo open || echo blocked"]
+  kubectl: [exec, other, --, sh, -c, "wget -qO- -T 2 http://${DB_SERVICE_HOST:-db} >/dev/null 2>&1 && echo open || echo blocked"]
   equals: blocked
+  timeout: 45s
 solution: |
   kubectl -n task-netpol apply -f - <<'EOF'
   apiVersion: networking.k8s.io/v1
