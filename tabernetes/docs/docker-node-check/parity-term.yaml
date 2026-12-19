@@ -1,0 +1,74 @@
+# Objects of the set term of the step parity (parity-term.sh), once for each
+# node, next to those of parity.yaml. parity.sh replaces NODE with the node
+# name and NS with the namespace parity-<node>. No pod here has the label
+# app=web.
+---
+# term: two endpoints that parity-term.sh deletes one after the other.
+apiVersion: v1
+kind: Service
+metadata:
+  name: term
+  namespace: NS
+spec:
+  selector: {app: term}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# web-term-a and web-term-b: busybox httpd. The preStop hook waits until the
+# script creates /tmp/stop, so a deleted pod stays terminating (and keeps
+# serving) as long as the script needs, on a slow node too. The readiness
+# probe looks at /tmp/ready, which the script removes to make the pod stop
+# serving while it terminates.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-term-a
+  namespace: NS
+  labels: {app: term}
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  terminationGracePeriodSeconds: 300
+  containers:
+    - name: web
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      # $HOSTNAME is expanded by the shell of the pod, not by the sed of
+      # parity_setup, which replaces only NODE and NS.
+      command: [sh, -c, "mkdir -p /www && echo $HOSTNAME > /www/index.html && touch /tmp/ready && exec httpd -f -p 8080 -h /www"]
+      ports:
+        - {name: http, containerPort: 8080}
+      readinessProbe:
+        exec:
+          command: [test, -f, /tmp/ready]
+        periodSeconds: 1
+        failureThreshold: 1
+      lifecycle:
+        preStop:
+          exec:
+            command: [sh, -c, "while [ ! -f /tmp/stop ]; do sleep 1; done"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-term-b
+  namespace: NS
+  labels: {app: term}
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  terminationGracePeriodSeconds: 300
+  containers:
+    - name: web
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      command: [sh, -c, "mkdir -p /www && echo $HOSTNAME > /www/index.html && touch /tmp/ready && exec httpd -f -p 8080 -h /www"]
+      ports:
+        - {name: http, containerPort: 8080}
+      readinessProbe:
+        exec:
+          command: [test, -f, /tmp/ready]
+        periodSeconds: 1
+        failureThreshold: 1
+      lifecycle:
+        preStop:
+          exec:
+            command: [sh, -c, "while [ ! -f /tmp/stop ]; do sleep 1; done"]
