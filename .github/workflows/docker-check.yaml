@@ -175,6 +175,21 @@ jobs:
           docs/docker-node-check/check.sh netpol
           ! grep -q '^FAIL' "${OUT}/summary.txt"
 
+      # The set np of the parity table (parity-np.sh) on tab, a worker node
+      # and node-1, after the step NetworkPolicy: kube-network-policies queues
+      # with "bypass", so node-1 passes every packet until its pod is up. The
+      # set runs the cases of node-1 only after "PASS netpol: deny";
+      # PARITY_NP_REQUIRE makes a missed gate a FAIL, not a silent n/a.
+      - name: Parity, NetworkPolicy
+        working-directory: tabernetes
+        env:
+          PARITY_SETS: np
+          PARITY_NP_REQUIRE: "1"
+        run: |
+          docs/docker-node-check/check.sh parity
+          cp "${OUT}/parity.md" "${OUT}/parity-np.md"
+          ! grep -q '^FAIL' "${OUT}/summary.txt"
+
       - name: WASI steps
         working-directory: tabernetes
         run: |
@@ -207,7 +222,7 @@ jobs:
             echo '```text'
             cat "${OUT}/summary.txt" 2>/dev/null || echo "no summary"
             echo '```'
-            for f in "${OUT}"/parity-all.md "${OUT}"/parity-tab.md; do
+            for f in "${OUT}"/parity-all.md "${OUT}"/parity-np.md "${OUT}"/parity-tab.md; do
               [ -e "${f}" ] || continue
               echo
               echo "### $(basename "${f}" .md)"

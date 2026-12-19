@@ -146,10 +146,11 @@ parity_set_term() {
 		printf 'term-notserving\t%s\n' "$(parity_term_tally "${got[@]}")" >>"$res"
 	fi
 
-	# The preStop hooks end. busybox httpd as PID 1 ignores SIGTERM, so the
-	# pods would still wait out their grace period: delete them with 1 s.
+	# The preStop hooks end. busybox httpd as PID 1 ignores SIGTERM, and a
+	# kubelet keeps the grace period of 300 s it started with, so the pods
+	# would hold the namespace for minutes: delete them at once (--force).
 	for p in web-term-a web-term-b; do
 		parity_exec "$node" "touch /tmp/stop" "$p" >/dev/null
 	done
-	run tab run "kubectl -n parity-$node delete pod -l app=term --grace-period=1 --ignore-not-found --wait=false" >/dev/null
+	run tab run "kubectl -n parity-$node delete pod -l app=term --grace-period=0 --force --ignore-not-found --wait=false" >/dev/null
 }
