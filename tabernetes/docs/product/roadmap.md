@@ -14,6 +14,14 @@ metrics-server, helm, shell tools), NetworkPolicy and ClusterNetworkPolicy,
 WASI pods with TCP, UDP, name lookup and ICMP (phases W1 to W6), WebGPU as a
 DRA device.
 
+Done in the last **Now** (December 2026): the open fixes (PRs
+113, 114, 116 and 117); the first slice of the parity table (PR #124); NodePort
+and hostNetwork from a Docker node to tab pods (#61, PR #125); CPU
+accounting of busy shell loops (#62, PR #126); boot step 1, the client
+rate limit of kube-controller-manager (PR #127); the CKAD coverage map
+([ckad-coverage.md](ckad-coverage.md), PR #129); `kubectl auth can-i`
+with the answer "no" (#128, PR #130).
+
 So the platform is broad. What holds the product back now is not a missing
 feature but three things: we cannot prove that it behaves like a real
 cluster, it takes ~18 s to start, and a user gets a cluster but no task.
@@ -32,13 +40,7 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
 
 | Item | Theme | Builds on | Done when |
 | --- | --- | --- | --- |
-| Merge open fixes: random endpoint selection (#113), boot-time marks (#114), site build warnings (#116), dependency overrides (#117) | T1, T2, T5 | open PRs | merged, CI green |
-| Parity scenario table, first slice: Services (ClusterIP, NodePort, headless), endpoint selection, DNS (A, SRV, search path, NXDOMAIN); runs on tab, worker and Docker node in CI | T1 | #98, #56, `docs/docker-node-check/` | one command runs the table on all three node types and compares |
-| Fix NodePort and hostNetwork from a Docker node to tab pods | T1 | #61 | the parity case passes |
-| Fix CPU accounting of busy shell loops | T1 | #62, #63 | `kubectl top` of a busy loop ≤ 1000m and ≤ its limit; test of charged ≤ measured CPU |
-| Boot, step 1: client rate limit of kube-controller-manager | T2 | `docs/boot-time.md` (PR #114) | median time to prompt ≤ 15 s |
-| CKAD coverage map: each competency of the five domains (design and build 20 %, deployment 20 %, observability and maintenance 15 %, environment, configuration and security 25 %, services and networking 20 %) marked works / works with a difference / missing | T3 | "Limits" of `README.md` | table in [`docs/product/ckad-coverage.md`](ckad-coverage.md) |
-| Fix `kubectl auth can-i` with the answer "no", which ends the tab (#128) | T1 | coverage map | the shell gets `no` and exit code 1, the cluster keeps running |
+| Practice mode, MVP: the `task` command lists tasks, sets up the start state, and `task check` verifies the result with kubectl queries; 9 tasks, 3 in each of 3 CKAD domains ([docs/practice-tasks.md](../practice-tasks.md)) | T3 | coverage map, #130 | the experiment below can start |
 
 ## Next
 
@@ -47,7 +49,7 @@ cluster, it takes ~18 s to start, and a user gets a cluster but no task.
 | Parity table, second slice: traffic policies, session affinity, terminating endpoints, NetworkPolicy, UDP, loopback-only listeners, the Docker column of `docs/wasi-sockets.md` section 10 | T1 | first slice | all cases pass or are documented differences |
 | One decision layer for connections; reuse the endpoint rules of kube-proxy (`CategorizeEndpoints`) | T1 | #98 proposal 2 | only where the table shows drift |
 | Boot, step 2: cache the compiled Wasm, count the first `go.run` in the node CPU | T2 | `docs/boot-time.md` ranking | median ≤ 12 s; return visit faster than first visit |
-| Practice mode, MVP: `task` command lists tasks, sets up the start state, and `task check` verifies the result with kubectl queries; 3 tasks per CKAD domain | T3 | coverage map | experiment below passes |
+| Practice mode, more tasks: the other 2 domains (6 tasks), ResourceQuota, rollback; data only | T3 | MVP (Now) | experiment below passes |
 | Close coverage gaps that the map finds and the tab can close (the list "Gaps the tab can close" in [ckad-coverage.md](ckad-coverage.md); kustomize, ResourceQuota, LimitRange and CronJob timing already work) | T3 | coverage map | gaps closed or documented |
 | Export and import of the cluster (all objects as YAML, the files of the terminal) | T4 | vision.md decision "State" | a reload after import gives the same objects |
 

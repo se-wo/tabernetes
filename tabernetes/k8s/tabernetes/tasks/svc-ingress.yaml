@@ -1,0 +1,109 @@
+apiVersion: tabernetes.io/v1alpha1
+kind: Task
+id: svc-ingress
+domain: Services and Networking
+title: Expose two Services with an Ingress
+namespace: task-ingress
+text: |
+  In namespace task-ingress, Services shop and blog listen on port 80.
+  Create Ingress web with the IngressClass nginx that sends
+  - requests for the host shop.example.com to Service shop,
+  - requests for the host blog.example.com, path / and below, to
+    Service blog.
+
+  Try it from Pod client through the ingress controller:
+
+    kubectl -n task-ingress exec client -- wget -qO- \
+      --header=Host:shop.example.com \
+      http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/
+setup:
+  manifests: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: shop
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: shop
+      template:
+        metadata:
+          labels:
+            app: shop
+        spec:
+          terminationGracePeriodSeconds: 0
+          containers:
+          - name: echo
+            image: hashicorp/http-echo:1.0.0
+            args: ["-text=this is the shop"]
+    ---
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: shop
+    spec:
+      selector:
+        app: shop
+      ports:
+      - port: 80
+        targetPort: 5678
+    ---
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: blog
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: blog
+      template:
+        metadata:
+          labels:
+            app: blog
+        spec:
+          terminationGracePeriodSeconds: 0
+          containers:
+          - name: echo
+            image: hashicorp/http-echo:1.0.0
+            args: ["-text=this is the blog"]
+    ---
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: blog
+    spec:
+      selector:
+        app: blog
+      ports:
+      - port: 80
+        targetPort: 5678
+    ---
+    apiVersion: v1
+    kind: Pod
+    metadata:
+      name: client
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+      - name: client
+        image: busybox
+        command: ["sleep", "3600"]
+  kubectl:
+  - [rollout, status, deployment/shop, --timeout=90s]
+  - [rollout, status, deployment/blog, --timeout=90s]
+  - [wait, pod/client, --for=condition=Ready, --timeout=90s]
+checks:
+- name: Ingress web has the IngressClass nginx
+  kubectl: [get, ingress, web, -o, "jsonpath={.spec.ingressClassName}"]
+  equals: nginx
+- name: the host shop.example.com reaches Service shop
+  kubectl: [exec, client, --, wget, -qO-, -T, "3", --header=Host:shop.example.com, "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/"]
+  contains: this is the shop
+- name: the host blog.example.com reaches Service blog
+  kubectl: [exec, client, --, wget, -qO-, -T, "3", --header=Host:blog.example.com, "http://ingress-nginx-controller.ingress-nginx.svc.cluster.local/posts/1"]
+  contains: this is the blog
+solution: |
+  kubectl -n task-ingress create ingress web --class=nginx \
+    --rule='shop.example.com/*=shop:80' --rule='blog.example.com/*=blog:80'

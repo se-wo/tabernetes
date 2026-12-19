@@ -136,6 +136,7 @@ export async function startTerminal(el, opts) {
   }
   term.writeln("");
   term.writeln(`Pods run right here on the node ${"\x1b[1m"}tab${"\x1b[0m"}: try ${"\x1b[1m"}k create deploy web --image=nginx${"\x1b[0m"}, ${"\x1b[1m"}join${"\x1b[0m"} or ${"\x1b[1m"}help${"\x1b[0m"}.`);
+  term.writeln(`Practise for the CKAD: ${"\x1b[1m"}task${"\x1b[0m"} lists tasks with automatic checks.`);
 
   // ---- shell ----
   globalThis.tabernetes.resize(term.cols, term.rows);
@@ -177,6 +178,13 @@ export async function startTerminal(el, opts) {
         "  k get resourceslices     the WebGPU adapter of the browser as a DRA device (webgpu.tabernetes.io)",
         "  addnode [--gpu] [n]      more nodes, each in a Web Worker: a thread of its own (--gpu: with WebGPU)",
         "  rmnode [--force] <name>  drain, stop and delete nodes in workers; close a kubectl connection",
+        "",
+        "Practice (CKAD tasks with automatic checks, each in its own namespace task-...)",
+        "  task [list]              the tasks; ✓ marks the ones you finished",
+        "  task start <id>          set up a task and show it; task show shows it again",
+        "  task check               check your result; task solution <id> shows one",
+        "  task reset [<id>|--all]  delete the namespace of a task",
+        "  feedback: https://github.com/se-wo/tabernetes/issues/new?template=practice-feedback.md",
         "",
         "Terminal",
         "  join                     connect a real node via WebRTC (needs docker)",

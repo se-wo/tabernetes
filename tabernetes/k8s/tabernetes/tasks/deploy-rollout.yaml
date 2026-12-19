@@ -1,0 +1,54 @@
+apiVersion: tabernetes.io/v1alpha1
+kind: Task
+id: deploy-rollout
+domain: Application Deployment
+title: Rolling update with a set strategy
+namespace: task-rollout
+text: |
+  Deployment web in namespace task-rollout runs 3 replicas of nginx:1.27.
+
+  1. Set the rolling update strategy of web to maxUnavailable 1 and
+     maxSurge 1.
+  2. Update web to the image nginx:1.28.
+  3. Wait until the rollout has finished.
+setup:
+  manifests: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: web
+      labels:
+        app: web
+    spec:
+      replicas: 3
+      selector:
+        matchLabels:
+          app: web
+      template:
+        metadata:
+          labels:
+            app: web
+        spec:
+          terminationGracePeriodSeconds: 0
+          containers:
+          - name: nginx
+            image: nginx:1.27
+  kubectl:
+  - [rollout, status, deployment/web, --timeout=90s]
+checks:
+- name: web uses the image nginx:1.28
+  kubectl: [get, deployment, web, -o, "jsonpath={.spec.template.spec.containers[*].image}"]
+  equals: nginx:1.28
+- name: the strategy of web is maxUnavailable 1, maxSurge 1
+  kubectl: [get, deployment, web, -o, "jsonpath={.spec.strategy.rollingUpdate.maxUnavailable}/{.spec.strategy.rollingUpdate.maxSurge}"]
+  equals: 1/1
+- name: the rollout of web is complete
+  kubectl: [rollout, status, deployment/web, --timeout=5s]
+- name: 3 replicas of web are updated and available
+  kubectl: [get, deployment, web, -o, "jsonpath={.status.updatedReplicas}/{.status.availableReplicas}/{.status.replicas}"]
+  equals: 3/3/3
+solution: |
+  kubectl -n task-rollout patch deployment web \
+    -p '{"spec":{"strategy":{"rollingUpdate":{"maxUnavailable":1,"maxSurge":1}}}}'
+  kubectl -n task-rollout set image deployment/web nginx=nginx:1.28
+  kubectl -n task-rollout rollout status deployment/web

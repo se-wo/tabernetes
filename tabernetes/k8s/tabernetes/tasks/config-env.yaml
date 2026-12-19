@@ -1,0 +1,54 @@
+apiVersion: tabernetes.io/v1alpha1
+kind: Task
+id: config-env
+domain: Application Environment, Configuration and Security
+title: ConfigMap and Secret as environment variables
+namespace: task-config
+text: |
+  In namespace task-config:
+
+  1. Create ConfigMap app-config with the key APP_MODE=prod.
+  2. Create Secret app-secret with the key DB_PASSWORD=s3cret.
+  3. Run Pod app (image busybox, command sleep 3600) that gets all keys
+     of app-config as environment variables, and DB_PASSWORD from
+     app-secret as the environment variable DB_PASSWORD.
+checks:
+- name: ConfigMap app-config has APP_MODE=prod
+  kubectl: [get, configmap, app-config, -o, "jsonpath={.data.APP_MODE}"]
+  equals: prod
+- name: Secret app-secret has DB_PASSWORD=s3cret
+  kubectl: [get, secret, app-secret, -o, "jsonpath={.data.DB_PASSWORD}"]
+  equals: czNjcmV0
+- name: Pod app is Ready
+  kubectl: [get, pod, app, -o, 'jsonpath={.status.conditions[?(@.type=="Ready")].status}']
+  equals: "True"
+- name: APP_MODE is set in the container of app
+  kubectl: [exec, app, --, printenv, APP_MODE]
+  equals: prod
+- name: DB_PASSWORD is set in the container of app
+  kubectl: [exec, app, --, printenv, DB_PASSWORD]
+  equals: s3cret
+solution: |
+  kubectl -n task-config create configmap app-config --from-literal=APP_MODE=prod
+  kubectl -n task-config create secret generic app-secret --from-literal=DB_PASSWORD=s3cret
+  kubectl -n task-config apply -f - <<'EOF'
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: app
+  spec:
+    containers:
+    - name: app
+      image: busybox
+      command: ["sleep", "3600"]
+      envFrom:
+      - configMapRef:
+          name: app-config
+      env:
+      - name: DB_PASSWORD
+        valueFrom:
+          secretKeyRef:
+            name: app-secret
+            key: DB_PASSWORD
+  EOF
+  kubectl -n task-config wait pod/app --for=condition=Ready

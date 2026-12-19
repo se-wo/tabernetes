@@ -1,0 +1,53 @@
+apiVersion: tabernetes.io/v1alpha1
+kind: Task
+id: config-security
+domain: Application Environment, Configuration and Security
+title: A locked-down securityContext
+namespace: task-secure
+text: |
+  In namespace task-secure, run Pod secure (image busybox, command
+  sleep 3600). Its container must
+  - run as user 1000 and group 3000,
+  - have a read-only root file system,
+  - not allow privilege escalation,
+  - drop all capabilities.
+checks:
+- name: the container of secure runs as user 1000
+  kubectl: [exec, secure, --, id, -u]
+  equals: "1000"
+- name: the container of secure runs as group 3000
+  kubectl: [exec, secure, --, id, -g]
+  equals: "3000"
+- name: the root file system of secure is read-only
+  kubectl: [get, pod, secure, -o, "jsonpath={.spec.containers[0].securityContext.readOnlyRootFilesystem}"]
+  equals: "true"
+- name: secure cannot write to its root file system
+  kubectl: [exec, secure, --, sh, -c, "touch /x 2>&1; true"]
+  contains: Read-only file system
+- name: secure does not allow privilege escalation
+  kubectl: [get, pod, secure, -o, "jsonpath={.spec.containers[0].securityContext.allowPrivilegeEscalation}"]
+  equals: "false"
+- name: secure drops all capabilities
+  kubectl: [get, pod, secure, -o, "jsonpath={.spec.containers[0].securityContext.capabilities.drop[*]}"]
+  matches: "(^| )ALL( |$)"
+solution: |
+  kubectl -n task-secure apply -f - <<'EOF'
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: secure
+  spec:
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 3000
+    containers:
+    - name: secure
+      image: busybox
+      command: ["sleep", "3600"]
+      securityContext:
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+  EOF
+  kubectl -n task-secure wait pod/secure --for=condition=Ready

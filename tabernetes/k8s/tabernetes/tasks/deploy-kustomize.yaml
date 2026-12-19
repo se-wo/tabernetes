@@ -1,0 +1,78 @@
+apiVersion: tabernetes.io/v1alpha1
+kind: Task
+id: deploy-kustomize
+domain: Application Deployment
+title: Kustomize overlay for production
+namespace: task-kustomize
+text: |
+  /root/tasks/deploy-kustomize/base/ holds a Kustomize base with
+  Deployment web and Service web.
+
+  Create the overlay overlays/prod/kustomization.yaml next to base/ that
+  - uses the base,
+  - puts all objects into namespace task-kustomize,
+  - prefixes all names with prod-,
+  - runs 2 replicas of web.
+  Apply the overlay with kubectl apply -k.
+setup:
+  files:
+    base/kustomization.yaml: |
+      apiVersion: kustomize.config.k8s.io/v1beta1
+      kind: Kustomization
+      resources:
+      - deployment.yaml
+      - service.yaml
+    base/deployment.yaml: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: web
+        labels:
+          app: web
+      spec:
+        replicas: 1
+        selector:
+          matchLabels:
+            app: web
+        template:
+          metadata:
+            labels:
+              app: web
+          spec:
+            containers:
+            - name: nginx
+              image: nginx:1.27
+    base/service.yaml: |
+      apiVersion: v1
+      kind: Service
+      metadata:
+        name: web
+      spec:
+        selector:
+          app: web
+        ports:
+        - port: 80
+checks:
+- name: the only Deployment of app=web is prod-web
+  kubectl: [get, deployments, -l, app=web, -o, name]
+  equals: deployment.apps/prod-web
+- name: prod-web runs 2 ready replicas
+  kubectl: [get, deployment, prod-web, -o, "jsonpath={.spec.replicas}/{.status.readyReplicas}"]
+  equals: 2/2
+- name: Service prod-web selects the pods of web
+  kubectl: [get, service, prod-web, -o, "jsonpath={.spec.selector.app}"]
+  equals: web
+solution: |
+  mkdir -p /root/tasks/deploy-kustomize/overlays/prod
+  cat > /root/tasks/deploy-kustomize/overlays/prod/kustomization.yaml <<'EOF'
+  apiVersion: kustomize.config.k8s.io/v1beta1
+  kind: Kustomization
+  namespace: task-kustomize
+  namePrefix: prod-
+  resources:
+  - ../../base
+  replicas:
+  - name: web
+    count: 2
+  EOF
+  kubectl apply -k /root/tasks/deploy-kustomize/overlays/prod

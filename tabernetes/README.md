@@ -918,6 +918,46 @@ instead of runc. In the user namespace containerd starts it through the agent
 there. With capabilities instead of the user namespace, the node runs no
 WebAssembly pods and has no label: libcontainer has no `--no-pivot`.
 
+## Practice tasks
+
+`task` sets CKAD-style tasks with an automatic check, in the terminal. The
+MVP has 9 tasks, 3 in each of the domains Application Deployment;
+Application Environment, Configuration and Security; and Services and
+Networking:
+
+| ID | Task |
+| --- | --- |
+| `deploy-rollout` | rolling update with a set strategy |
+| `deploy-canary` | canary next to a stable version |
+| `deploy-kustomize` | Kustomize overlay, `kubectl apply -k` |
+| `config-env` | ConfigMap and Secret as environment variables |
+| `config-security` | a locked-down `securityContext` |
+| `config-rbac` | ServiceAccount, Role and RoleBinding |
+| `svc-fix` | repair a broken Service |
+| `svc-ingress` | two hosts on one Ingress |
+| `svc-netpol` | NetworkPolicy for a database |
+
+```bash
+task                         # the tasks, ✓ for the finished ones
+task start svc-fix           # set up the task in namespace task-svcfix
+task check                   # one ✓/✗ line per check, exit code 0 if all pass
+task solution svc-fix        # a model solution
+task reset --all             # delete the namespaces of all tasks
+```
+
+Each task runs in its own namespace `task-...` with the label
+`tabernetes.io/task`. `task start` deletes and recreates that namespace;
+it never deletes a namespace without the label. The checks are kubectl
+queries (`kubectl get ... -o jsonpath=...`, `kubectl exec ... -- wget`)
+that you can run yourself. They run as the admin, whatever
+`/root/.kube/config` says, and retry a failing check for up to 15 seconds,
+so a rollout or an endpoint can settle. Which tasks you finished stays in
+the `localStorage` of the browser; nothing is sent anywhere. A wrong
+check, or something that differs from a real cluster: please open an
+[issue](https://github.com/se-wo/tabernetes/issues/new?template=practice-feedback.md).
+[docs/practice-tasks.md](docs/practice-tasks.md) describes the task
+format.
+
 ## Limits
 
 - Wasm runs on one thread. The boot takes about 12 seconds to the prompt
