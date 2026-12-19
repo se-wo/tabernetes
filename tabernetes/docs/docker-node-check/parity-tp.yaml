@@ -1,0 +1,104 @@
+# Objects of the set tp of the step parity (parity-tp.sh), once for each
+# node, next to those of parity.yaml. parity.sh replaces NODE with the node
+# name, NS with the namespace parity-<node>, and AWAY with the next node in
+# the list (round robin). No pod here has the label app=web.
+---
+# web-away: busybox httpd on the node AWAY, in the namespace of NODE. The
+# label tp=yes puts it next to the two web pods of parity.yaml (on NODE)
+# behind the Service itp.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-away
+  namespace: NS
+  labels: {app: tp-away, tp: "yes"}
+spec:
+  nodeSelector: {kubernetes.io/hostname: AWAY}
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: web
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      # $HOSTNAME is expanded by the shell of the pod, not by the sed of
+      # parity_setup.
+      command: [sh, -c, "mkdir -p /www && echo $HOSTNAME > /www/index.html && exec httpd -f -p 8080 -h /www"]
+      ports:
+        - {name: http, containerPort: 8080}
+      readinessProbe:
+        tcpSocket: {port: 8080}
+        periodSeconds: 2
+---
+# itp: the two web pods on NODE and web-away on AWAY, internalTrafficPolicy
+# Local: a client on NODE reaches the two web pods only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: itp
+  namespace: NS
+spec:
+  selector: {tp: "yes"}
+  internalTrafficPolicy: Local
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# itp-away: web-away only, internalTrafficPolicy Local: a client on NODE has
+# no local endpoint. kube-proxy drops (a timeout), it does not reject.
+apiVersion: v1
+kind: Service
+metadata:
+  name: itp-away
+  namespace: NS
+spec:
+  selector: {app: tp-away}
+  internalTrafficPolicy: Local
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# etp-away: web-away only, a NodePort with externalTrafficPolicy Local.
+# Pods and the host of the node get the Cluster policy, so they reach
+# web-away; a client outside the cluster gets a drop on NODE.
+apiVersion: v1
+kind: Service
+metadata:
+  name: etp-away
+  namespace: NS
+spec:
+  type: NodePort
+  selector: {app: tp-away}
+  externalTrafficPolicy: Local
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# hostclient-tp: in the network namespace of the node (hostNetwork), on
+# every node: the host path of the tab and the worker node. It listens on
+# no port.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hostclient-tp
+  namespace: NS
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  hostNetwork: true
+  dnsPolicy: ClusterFirstWithHostNet
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: hostclient-tp
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      command: [sleep, "86400"]
+# ---- Docker node only: parity_setup drops the rest for tab and the worker.
+---
+# etp-here: the web pods on NODE, a NodePort with externalTrafficPolicy
+# Local: a client outside the cluster has a local endpoint.
+apiVersion: v1
+kind: Service
+metadata:
+  name: etp-here
+  namespace: NS
+spec:
+  type: NodePort
+  selector: {app: web}
+  externalTrafficPolicy: Local
+  ports:
+    - {name: http, port: 80, targetPort: http}

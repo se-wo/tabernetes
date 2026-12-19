@@ -8,7 +8,8 @@ kind: Namespace
 metadata:
   name: NS
 ---
-# web: two busybox httpd that answer with the pod name.
+# web: two busybox httpd that answer with the pod name. The label tp=yes is
+# for the set tp (parity-tp.yaml).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -20,7 +21,7 @@ spec:
     matchLabels: {app: web}
   template:
     metadata:
-      labels: {app: web}
+      labels: {app: web, tp: "yes"}
     spec:
       nodeSelector: {kubernetes.io/hostname: NODE}
       containers:

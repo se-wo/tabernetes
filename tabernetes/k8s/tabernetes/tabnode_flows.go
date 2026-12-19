@@ -164,7 +164,12 @@ func (s *serviceProxy) translateUDP(src, dst netip.AddrPort) (netip.AddrPort, bo
 		}
 		return dst, false, udpDeliver
 	}
-	eps := s.endpoints(*t)
+	eps, hasAny := s.endpointsAny(*t)
+	if len(eps) == 0 && hasAny {
+		// internalTrafficPolicy Local, the endpoints are all on other
+		// nodes: kube-proxy drops, without an ICMP error.
+		return dst, true, udpDrop
+	}
 	if len(eps) == 0 {
 		return dst, true, udpRefuse // UD10, UD11, fact 17
 	}
