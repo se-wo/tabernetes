@@ -174,9 +174,10 @@ parity_req() {
 
 # parity_outcome '<output>' <exit code> <seconds>: the outcome of one
 # request: "web pod" (the answer of a pod whose name starts with web-),
-# refused, timeout, reset, or "no answer: <first line>". The error text of
-# wget decides (busybox and the tab print the same texts); the time only
-# when there is none.
+# refused, timeout, reset, "bad address" (the name did not resolve), or "no
+# answer: <first line>". The error text of wget decides (busybox and the tab
+# print the same texts); the time only when there is none. "bad address"
+# comes before the time: a resolver that gets no answer takes seconds too.
 parity_outcome() {
 	local first
 	if grep -q '^web-' <<<"$1"; then
@@ -187,6 +188,8 @@ parity_outcome() {
 		echo timeout
 	elif grep -qi 'connection reset' <<<"$1"; then
 		echo reset
+	elif grep -qi 'bad address' <<<"$1"; then
+		echo "bad address"
 	elif [ "$2" != 0 ] && [ "${3:-0}" -ge $((PARITY_T - 1)) ]; then
 		echo timeout
 	else
@@ -437,7 +440,7 @@ parity_cleanup() {
 }
 
 step_parity() {
-	local nodes=() node c name what want got cell cells kind ok all line started="" cross=() hastab=0 sets=() list=() s cases=() ref
+	local nodes=() node c name what want got cell cells kind ok measured all line started="" cross=() hastab=0 sets=() list=() s cases=() ref
 	IFS=', ' read -ra list <<<"${PARITY_SETS:-${PARITY_ALL_SETS[*]}}"
 	for s in "${list[@]}"; do
 		if [[ " ${PARITY_ALL_SETS[*]} " != *" $s "* ]]; then
@@ -508,7 +511,7 @@ step_parity() {
 	for c in "${cases[@]}" "${cross[@]}"; do
 		IFS='|' read -r name what want <<<"$c"
 		line="| $name: $what | $want |" cells=""
-		ok=1
+		ok=1 measured=0
 		for node in "${nodes[@]}"; do
 			got="$(awk -F'\t' -v c="$name" '$1 == c { print $2 }' "$OUT/parity-$node.tsv")"
 			kind="$(parity_kind "$node")"
@@ -524,10 +527,14 @@ step_parity() {
 				cell="**$got**"
 				ok=0
 			fi
+			[ "$cell" = "n/a" ] || measured=1
 			line="$line $cell |" cells="$cells $cell |"
 		done
 		echo "$line" >>"$OUT/parity.md"
-		if [ $ok = 1 ]; then
+		if [ $measured = 0 ]; then
+			# Nothing measured is not a PASS.
+			result SKIP "$name: $what: n/a on every node"
+		elif [ $ok = 1 ]; then
 			result PASS "$name: $what"
 		else
 			result FAIL "$name: $what:$cells"

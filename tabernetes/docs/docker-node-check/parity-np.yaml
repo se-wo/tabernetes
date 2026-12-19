@@ -6,6 +6,9 @@
 # neither answers HTTP, so neither name starts with web-.
 ---
 # np-client: the client of the set, with the label that the policies allow.
+# The resolver options make a name that does not resolve fail after about
+# 4 s (ndots:5: four names, 1 s each) instead of 40 s: np-egress-deny drops
+# the DNS queries.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -15,6 +18,10 @@ metadata:
 spec:
   nodeSelector: {kubernetes.io/hostname: NODE}
   terminationGracePeriodSeconds: 1
+  dnsConfig:
+    options:
+      - {name: timeout, value: "1"}
+      - {name: attempts, value: "1"}
   containers:
     - name: np-client
       image: busybox

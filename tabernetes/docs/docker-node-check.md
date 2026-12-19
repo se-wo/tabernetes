@@ -240,6 +240,7 @@ other, because each one changes what the others measure:
 | `np-svcport`: `np-client` to the Service `web` (port 80 → 8080) | only ingress from `role=client` on port 80 | `timeout`: a policy matches the port of the pod, not the port of the Service |
 | `np-egress-dns`: `nslookup` of the Service in `np-client` | egress of `role=client` only to `k8s-app=kube-dns` in `kube-system`, 53/UDP and 53/TCP | its ClusterIP |
 | `np-egress-http`: `wget` to the Service in `np-client` | the same | `timeout` |
+| `np-egress-deny`: `wget` to the Service in `np-client` | egress of `role=client`, no rule | `bad address`: the DNS queries are dropped too |
 | `np-cross-in`: `np-client` of `tab` to a web pod IP of the Docker node | deny on the web pods of the Docker node | `timeout` |
 | `np-cross-out`: `np-client` of the Docker node to a web pod IP of `tab` | deny on the web pods of `tab` | `timeout` |
 
@@ -249,9 +250,17 @@ egress of the source and the ingress of the destination at the dial, also
 for a pod of another node, and it decides the ingress of its own pods for
 connections through the podlink.
 
+`np-client` has the resolver options `timeout:1` and `attempts:1`, so a
+name that does not resolve fails after about 4 s (four names of the search
+path), not 40 s. A `wget` that prints `bad address` is its own outcome, also
+when it took seconds. The tab and its worker nodes resolve names in the
+process, past an egress policy, so only the connection is denied:
+`np-egress-deny` gives `timeout` there, a known difference
+([#137](https://github.com/se-wo/tabernetes/issues/137)).
+
 Each policy waits for the data plane: requests every second, at most 20 s,
-until the connection that the policy changes shows its new outcome. The log
-has a `facts:` line with the time. Only then the cases measure. A barrier
+until the connection that the policy changes shows its new outcome (a
+timeout twice in a row). The log has a `facts:` line with the time. Only then the cases measure. A barrier
 that does not end does not stop the cases, so a policy that does not work
 fails the case.
 
@@ -259,10 +268,16 @@ The Docker node enforces NetworkPolicy with kube-network-policies through
 nfqueue. Its rules queue with `bypass`, so the node passes every packet until
 the daemon has bound its queue, or while it restarts. So the set runs in the
 workflow in a step of its own, "Parity, NetworkPolicy", after the step
-`netpol`. The same-node cases of the Docker node run only after `PASS netpol:
-deny` in `$OUT/summary.txt`, and count only when the pod of
-kube-network-policies did not restart during the set. Otherwise they are
-`n/a`, and a SKIP line gives the reason. Locally:
+`netpol`. The same-node cases of the Docker node run only after a `PASS
+netpol: deny` that comes after the last `join` line in `$OUT/summary.txt`,
+and only while the pod of kube-network-policies that passed deny is the one
+Running pod on the node, with the same restart count. The step `netpol`
+records its uid and restart count in `$OUT/netpol-engine.txt`. The set
+checks this again at its end, so a restart or a new pod during the set
+counts too. Otherwise the cells are `n/a`, and a SKIP line gives the reason.
+The workflow sets `PARITY_NP_REQUIRE=1`, which makes that line a FAIL, so
+the column of the Docker node cannot stay `n/a` unnoticed. A row that is
+`n/a` on every node is a SKIP, not a PASS. Locally:
 
 ```bash
 docs/docker-node-check/check.sh join netpol
@@ -270,7 +285,10 @@ PARITY_SETS=np docs/docker-node-check/check.sh parity
 ```
 
 A kernel without `nft_queue` (the `netpol` step says SKIP or FAIL) gives
-`n/a` for the same-node cases of the Docker node; the CI runner has it.
+`n/a` for the same-node cases of the Docker node (FAIL with
+`PARITY_NP_REQUIRE=1`); the CI runner has it. Locally, on a host without
+`nft_queue`, the set took 166 s on tab, a new worker and node-1, with the
+setup and the cleanup.
 
 ## Known limits
 
