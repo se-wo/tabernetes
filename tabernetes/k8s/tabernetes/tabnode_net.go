@@ -306,31 +306,81 @@ type endpoint struct {
 // forward connects c to an endpoint of t: one of all ready endpoints at
 // random, as kube-proxy in iptables mode does, the ones on this node
 // directly, the ones on other nodes (Docker, Web Workers) through the
-// apiserver. If one cannot be reached, the next one in the list after it is
-// tried. kube-proxy does not retry; that is a finding of #98 of its own.
+// apiserver. Like kube-proxy it tries no other endpoint when that one cannot
+// be reached (#133): c ends. forward serves only connections that do not
+// dial through dialCluster; those pick their endpoint when they dial
+// (dialService), so a refusing endpoint refuses the dial.
 func (s *serviceProxy) forward(c net.Conn, t svcPort, client string) {
 	eps := s.endpoints(t)
 	if len(eps) == 0 {
 		c.Close() // like a REJECT rule of kube-proxy: no endpoints
 		return
 	}
-	start := s.pick(t, client, eps)
+	e := eps[s.pick(t, client, eps)]
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	var lastErr error
-	for i := range eps {
-		e := eps[(int(start)+i)%len(eps)]
-		up, err := s.dialEndpoint(ctx, e, nil)
-		if err != nil {
-			lastErr = err
-			continue
+	up, err := s.dialEndpoint(ctx, e, nil)
+	if err != nil {
+		if !refused(err) { // a refusing endpoint is no fault of the proxy
+			fmt.Fprintf(os.Stderr, "service proxy: %s/%s:%s: %v\n", t.namespace, t.name, t.portName, err)
 		}
-		go pipeConns(c, up)
+		c.Close()
 		return
 	}
-	fmt.Fprintf(os.Stderr, "service proxy: %s/%s:%s: %v\n", t.namespace, t.name, t.portName, lastErr)
-	c.Close()
+	go pipeConns(c, up)
+}
+
+// dialService is the DNAT of kube-proxy for the host of the node: the
+// terminal, the kubelet and hostNetwork pods (dialClusterSrc). If addr is a
+// cluster IP or node port, it dials one endpoint, picked as forward picks
+// it, with sessionAffinity for the client hostClient(src); ok is true. The
+// dial fails as the endpoint fails: a refusing endpoint refuses the dial,
+// with addr as its address, and no other endpoint is tried, as kube-proxy
+// does not (#133). A service without endpoints refuses (the REJECT rule).
+// src is the source of a hostNetwork pod with a local port, else nil (the
+// node IP).
+func (s *serviceProxy) dialService(ctx context.Context, addr string, src *net.TCPAddr) (c net.Conn, ok bool, err error) {
+	e, ok, err := s.endpointFor(addr, hostClient(src))
+	if !ok {
+		return nil, false, nil
+	}
+	dst := literalTCPAddr(addr)
+	if err != nil {
+		return nil, true, refusedError(dst)
+	}
+	if src != nil && src.Port == 0 {
+		src = nil
+	}
+	up, err := s.dialEndpoint(ctx, e, src)
+	if err != nil {
+		if refused(err) {
+			// The client dialed the service, not the endpoint.
+			return nil, true, refusedError(dst)
+		}
+		return nil, true, err
+	}
+	conn, isConn := up.(net.Conn)
+	if !isConn {
+		// A pod on another node, through the apiserver's port-forward.
+		var local net.Addr = src
+		if src == nil {
+			local = &net.TCPAddr{IP: net.ParseIP(tabNodeIP)}
+		}
+		conn = &streamConn{ReadWriteCloser: up, local: local, remote: dst}
+	}
+	return conn, true, nil
+}
+
+// hostClient is the client IP of the host of the node for sessionAffinity:
+// the address forward saw for the same connection, src with a local port,
+// else 127.0.0.1, the source of a dial without a local address in the
+// in-process network.
+func hostClient(src *net.TCPAddr) string {
+	if src != nil && src.Port != 0 && src.IP != nil {
+		return src.IP.String()
+	}
+	return "127.0.0.1"
 }
 
 // randomIndex is one of 0 to n-1, each with the same probability: the

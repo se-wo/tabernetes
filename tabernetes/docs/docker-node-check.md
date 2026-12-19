@@ -174,16 +174,15 @@ ClusterIP. Each case sends its requests in one `kubectl exec`.
 | `affinity-np`: the same through its NodePort on the client's node IP | one endpoint, 20/20 (kube-proxy applies the affinity for NodePorts too) |
 | `svc-noep`: a Service whose selector matches no pod | `refused` (kube-proxy rejects; it does not drop) |
 | `dead-endpoint`: 20 requests to a Service with two ready endpoints, one of which does not listen | answers and refused (kube-proxy does not try the other endpoint) |
-| `host-dead-endpoint`: the same from `hostclient-svc`, a `hostNetwork` pod, to the ClusterIP of the Service | answers and refused; known difference on `tab` and the worker node: answers only (#133) |
+| `host-dead-endpoint`: the same from `hostclient-svc`, a `hostNetwork` pod, to the ClusterIP of the Service | answers and refused (the host path of `tab` and the worker node does not try the other endpoint either, #133) |
 
 Without affinity, 20 requests reach one endpoint with a chance of 2⁻¹⁹; all
 20 requests of `dead-endpoint` land on one side with the same chance. The
 set gives every node `hostclient-svc`, a `hostNetwork` pod that listens on
 no port. On `tab` and the worker node its connections take the host path,
-like the terminal of the tab: there the proxy of the tab tries the next
-endpoint, so `host-dead-endpoint` shows the known difference "answers only"
-until [#133](https://github.com/se-wo/tabernetes/issues/133). The pod path
-(`dead-endpoint`) does not retry.
+like the terminal of the tab: it picks one endpoint when it dials, as the
+pod path (`dead-endpoint`) does, and does not retry
+([#133](https://github.com/se-wo/tabernetes/issues/133)).
 
 The workflow names the sets of each parity step in `PARITY_SETS`: `base,svc`
 after the join, and only `base` after the leave, because the leave changes

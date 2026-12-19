@@ -290,6 +290,14 @@ func dialClusterSrc(ctx context.Context, src *net.TCPAddr, addr string) (net.Con
 	if dst := literalTCPAddr(addr); dst != nil && loopbackRefused("tcp", from, dst) {
 		return nil, refusedError(dst)
 	}
+	if theTabNode != nil && theTabNode.net != nil {
+		// A cluster IP or node port: one endpoint, picked now, like the
+		// DNAT of kube-proxy, so a refusing endpoint refuses this dial
+		// (#133).
+		if c, ok, err := theTabNode.net.dialService(ctx, addr, src); ok {
+			return c, err
+		}
+	}
 	d := &net.Dialer{}
 	if src != nil && src.Port != 0 {
 		d.LocalAddr = src

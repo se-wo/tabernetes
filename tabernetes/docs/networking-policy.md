@@ -143,10 +143,11 @@ refusal. The tab does the same where it can:
 
 The service listeners stay, for host traffic: the terminal, the apiserver's
 service proxy, the proxy panel and port-forwards to services. Pods no longer
-use them: `dialCluster` handles cluster IPs itself (H2). The current
-`forward` tries the next endpoint when one fails. With policy, it must not
-skip a denied endpoint: kube-proxy picks one endpoint and the SYN is dropped.
-Only transport errors (a node that is gone) try the next one.
+use them: `dialCluster` handles cluster IPs itself (H2). The terminal and
+`hostNetwork` pods dial through `dialCluster` too: it picks their endpoint
+when they dial (`dialService`), so a refusing endpoint refuses the dial.
+Neither path nor `forward` tries another endpoint: kube-proxy picks one
+endpoint per connection and does not retry (#133).
 
 NodePorts on the tab answer only on the node IP and 127.0.0.1, so their
 callers are the host as well.
