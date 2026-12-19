@@ -184,11 +184,38 @@ like the terminal of the tab: it picks one endpoint when it dials, as the
 pod path (`dead-endpoint`) does, and does not retry
 ([#133](https://github.com/se-wo/tabernetes/issues/133)).
 
-The workflow names the sets of each parity step in `PARITY_SETS`: `base,svc`
-after the join, and only `base` after the leave, because the leave changes
-only the DNS answers. A new set therefore runs in CI only when a step names
-it, so a set that needs another step first (for example the NetworkPolicy
-engine of `netpol`) gets a parity step of its own after that step.
+The set `term` (`parity-term.sh`, `parity-term.yaml`): terminating
+endpoints (ProxyTerminatingEndpoints, GA in Kubernetes 1.28). The Service
+`term` has two busybox `httpd` pods, `web-term-a` and `web-term-b`, with the
+label `app=term`. Their `preStop` hook waits until `/tmp/stop` exists, and
+their readiness probe checks `/tmp/ready`. The cases run one after the other
+on the same two pods:
+
+| Case | State of the EndpointSlice | Expected |
+| --- | --- | --- |
+| `term-mixed`: `web-term-a` is deleted; 20 requests | `web-term-a` terminating and serving, `web-term-b` ready | the ready one only, 20/20 (kube-proxy uses terminating endpoints only when no endpoint is ready) |
+| `term-serving`: `web-term-b` is deleted too; 20 requests | both terminating and serving | both, no failure (the fallback to the serving terminating endpoints) |
+| `term-notserving`: the script removes `/tmp/ready` in both pods; 5 requests | both terminating, not serving | `refused` (no usable endpoint: kube-proxy rejects) |
+
+The pods stay terminating until the script creates `/tmp/stop` at the end,
+so a slow node does not shorten a state: there is no fixed wait. Each state
+has two barriers. First the EndpointSlice must show the state; then
+requests must show it in the data plane: 10 answers in a row from
+`web-term-b`, an answer from `web-term-a`, or a refused connection. After
+the requests, the script checks the EndpointSlice again. A case whose state
+is not reached, or changes during the requests, gives the state as its
+result, so a pod that left the EndpointSlice too early cannot make
+`term-notserving` pass. In `term-serving`, 20 requests miss one of the two
+pods with a chance of 2⁻¹⁹, a false FAIL. In the first runs, each
+EndpointSlice state took at most 2 s, and the data plane followed in at most
+1 s, on every node.
+
+The workflow names the sets of each parity step in `PARITY_SETS`:
+`base,svc,term` after the join, and only `base` after the leave, because the
+leave changes only the DNS answers. A new set therefore runs in CI only
+when a step names it, so a set that needs another step first (for example
+the NetworkPolicy engine of `netpol`) gets a parity step of its own after
+that step.
 
 What the first run found and fixed: busybox `httpd` in the tab was Apache
 (`tabnode_images_bbhttpd.go`), the tab's DNS had no SRV records
