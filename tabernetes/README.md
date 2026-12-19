@@ -981,6 +981,12 @@ format.
   without a dot: there `nslookup web.default` gives NXDOMAIN, and
   `nslookup web.default.svc.cluster.local` or `wget web.default` work.
   The parity table (`docs/docker-node-check.md`) lists this difference.
+- On the host path (the terminal of the tab, and `hostNetwork` pods on a tab
+  node), a Service whose endpoint refuses the connection does not refuse:
+  the proxy of the tab tries the next endpoint. kube-proxy does not, and
+  neither does the path of a pod on a tab node
+  ([#133](https://github.com/se-wo/tabernetes/issues/133)). The parity
+  table lists this difference (`host-dead-endpoint`).
 - `ping` gets ICMP echo replies only on one tab node: from its pods, its node
   IP and `127.0.0.1`. To an IP of another node, it shows "ICMP between nodes
   is not available" ([ICMP echo](#icmp-echo)).

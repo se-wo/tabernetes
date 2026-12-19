@@ -1,0 +1,116 @@
+# Objects of the set svc of the step parity (parity-svc.sh), once for each
+# node, next to those of parity.yaml. parity.sh replaces NODE with the node
+# name and NS with the namespace parity-<node>. No pod here has the label
+# app=web.
+---
+# web-aff: the web pods of parity.yaml, with sessionAffinity ClientIP.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-aff
+  namespace: NS
+spec:
+  selector: {app: web}
+  sessionAffinity: ClientIP
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-aff-np
+  namespace: NS
+spec:
+  type: NodePort
+  selector: {app: web}
+  sessionAffinity: ClientIP
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# noep: no pod matches the selector, so the Service has no endpoints.
+apiVersion: v1
+kind: Service
+metadata:
+  name: noep
+  namespace: NS
+spec:
+  selector: {app: noep}
+  ports:
+    - {name: http, port: 80, targetPort: 8080}
+---
+# dead: two ready endpoints; web-dead-0 answers, dead-1 does not listen.
+apiVersion: v1
+kind: Service
+metadata:
+  name: dead
+  namespace: NS
+spec:
+  selector: {app: dead}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: web-dead-0
+  namespace: NS
+  labels: {app: dead}
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: web
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      # $HOSTNAME is expanded by the shell of the pod, not by the sed of
+      # parity_setup, which replaces only NODE and NS.
+      command: [sh, -c, "mkdir -p /www && echo $HOSTNAME > /www/index.html && exec httpd -f -p 8080 -h /www"]
+      ports:
+        - {name: http, containerPort: 8080}
+      readinessProbe:
+        tcpSocket: {port: 8080}
+        periodSeconds: 2
+---
+# dead-1: Ready (the probe does not look at the port), but nothing listens
+# on 8080.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: dead-1
+  namespace: NS
+  labels: {app: dead}
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: dead
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      command: [sleep, "86400"]
+      ports:
+        - {name: http, containerPort: 8080}
+      readinessProbe:
+        exec:
+          command: ["true"]
+        periodSeconds: 2
+---
+# hostclient-svc: in the network namespace of the node (hostNetwork), on
+# every node, for host-dead-endpoint. On tab and the worker node its
+# connections to a ClusterIP take the host path (the proxy listener of the
+# node), not the path of a pod. It listens on no port, so it cannot collide
+# with hostclient of parity.yaml or anything else on the node.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hostclient-svc
+  namespace: NS
+spec:
+  nodeSelector: {kubernetes.io/hostname: NODE}
+  hostNetwork: true
+  dnsPolicy: ClusterFirstWithHostNet
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: hostclient-svc
+      image: busybox
+      imagePullPolicy: IfNotPresent
+      command: [sleep, "86400"]
